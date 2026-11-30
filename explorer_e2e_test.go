@@ -496,3 +496,37 @@ func TestUIZoomCustomAndHiDPI(t *testing.T) {
 	}
 }
 
+func TestExplorerContextMenuAtCursor(t *testing.T) {
+	workspace, _, _, _ := createExplorerFixture(t)
+	a := testAppInstance(t)
+	a.OpenExplorerDir(workspace)
+
+	tt := ui.NewTester(a.view, 1220, 780)
+	tt.Frame()
+
+	// Right-click directly on notes.md via text locator and inspect captured coordinates
+	if err := tt.RightClick("notes.md"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !a.exp.CtxOpen || a.exp.CtxTarget == "" {
+		t.Fatalf("context menu did not open on notes.md: open=%v target=%q", a.exp.CtxOpen, a.exp.CtxTarget)
+	}
+	saveShot(t, tt, "18_explorer_context_menu_cursor")
+
+	// Also verify right-clicking on the right side of a row anchors near that X/Y, not centered
+	a.exp.CtxOpen = false
+	tt.Frame()
+	clickX, clickY := float32(720), float32(250)
+	tt.Move(clickX, clickY)
+	tt.RightClickAt(clickX, clickY)
+	tt.Frame()
+	if !a.exp.CtxOpen {
+		t.Fatal("RightClickAt did not open context menu")
+	}
+	if a.exp.CtxX < 680 || a.exp.CtxX > 760 || a.exp.CtxY < 210 || a.exp.CtxY > 290 {
+		t.Fatalf("context menu coords (%v, %v) did not match cursor (%v, %v)", a.exp.CtxX, a.exp.CtxY, clickX, clickY)
+	}
+}
+
+

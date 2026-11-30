@@ -105,6 +105,8 @@ type ExplorerState struct {
 
 	CtxOpen   bool
 	CtxTarget string // "" for empty folder canvas menu
+	CtxX      float32
+	CtxY      float32
 
 	// Preview pane state
 	PreviewKey     string

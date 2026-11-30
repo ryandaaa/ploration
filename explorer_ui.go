@@ -431,8 +431,7 @@ func (a *App) explorerFileCanvas(c *ui.Context, pal *palette, tab *ExplorerTab, 
 		a.defer_(func() { a.RunCopyOrMove(dropped, loc.Dir, false, nil) })
 	}
 	if canvas.RightClicked() && len(tab.Entries) == 0 {
-		a.exp.CtxTarget = ""
-		a.exp.CtxOpen = true
+		a.openContextMenuAt(c, canvas, "")
 	}
 
 	canvas.Children(func() {
@@ -492,8 +491,7 @@ func (a *App) explorerFileCanvas(c *ui.Context, pal *palette, tab *ExplorerTab, 
 
 		sc := ui.Scroll(c.Key("exp-scroll")).TrackScroll(&tab.Scroll).Grow(1).Padding(6, 10)
 		if sc.RightClicked() {
-			a.exp.CtxTarget = ""
-			a.exp.CtxOpen = true
+			a.openContextMenuAt(c, sc, "")
 		}
 		if len(a.exp.DragPaths) == 0 {
 			if _, _, ok := sc.Dragged(); ok {
@@ -541,8 +539,7 @@ func (a *App) explorerFileCanvas(c *ui.Context, pal *palette, tab *ExplorerTab, 
 			}
 			if blank.RightClicked() {
 				a.ClearSelection(tab)
-				a.exp.CtxTarget = ""
-				a.exp.CtxOpen = true
+				a.openContextMenuAt(c, blank, "")
 			}
 		})
 
@@ -855,8 +852,7 @@ func (a *App) wireEntryInteraction(c *ui.Context, tab *ExplorerTab, e explorer.E
 		if !tab.Selected[e.Path] {
 			a.SelectEntry(tab, e.Path, false, false)
 		}
-		a.exp.CtxTarget = e.Path
-		a.exp.CtxOpen = true
+		a.openContextMenuAt(c, el, e.Path)
 		return
 	}
 	if isMobile && el.LongPressed() {
@@ -1059,16 +1055,58 @@ func (a *App) explorerProgressBanner(c *ui.Context, pal *palette) {
 	})
 }
 
+func (a *App) openContextMenuAt(c *ui.Context, el ui.Element, target string) {
+	a.exp.CtxTarget = target
+	a.exp.CtxOpen = true
+	if lx, ly, ok := el.PointerPosition(); ok {
+		b := el.Bounds()
+		a.exp.CtxX = b.X + lx
+		a.exp.CtxY = b.Y + ly
+		return
+	}
+	if rx, ry, ok := c.Root().PointerPosition(); ok {
+		a.exp.CtxX = rx
+		a.exp.CtxY = ry
+		return
+	}
+	if b := el.Bounds(); b.W > 0 && b.H > 0 {
+		a.exp.CtxX = b.X + min(float32(48), b.W*0.5)
+		a.exp.CtxY = b.Y + b.H*0.5
+	}
+}
+
 func (a *App) explorerContextMenu(c *ui.Context, pal *palette) {
 	if !a.exp.CtxOpen {
 		return
 	}
-	bg := ui.Box(c.Key("ctx-backdrop")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Background(ui.RGBA(0, 0, 0, 0.08)).Center()
-	if bg.Clicked() {
+	bg := ui.Box(c.Key("ctx-backdrop")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Background(ui.Transparent)
+	if bg.Clicked() || bg.RightClicked() {
 		a.exp.CtxOpen = false
 	}
+	winW, winH := c.Size()
+	const menuW = float32(244)
+	estH := float32(340)
+	if a.exp.CtxTarget == "" {
+		estH = 210
+	} else if !isDirPath(a.exp.CtxTarget) && strings.ToLower(filepath.Ext(a.exp.CtxTarget)) != ".zip" {
+		estH = 290
+	}
+	mx := a.exp.CtxX
+	my := a.exp.CtxY
+	if winW > 0 {
+		if mx+menuW > winW-8 {
+			mx = max(mx-menuW, 8)
+		}
+		mx = min(max(mx, 8), max(winW-menuW-8, 8))
+	}
+	if winH > 0 {
+		if my+estH > winH-8 {
+			my = max(my-estH, 8)
+		}
+		my = min(max(my, 8), max(winH-estH-8, 8))
+	}
 	bg.Children(func() {
-		menu := ui.Column(c.Key("ctx-menu")).Width(240).Padding(6).Gap(2).Radius(10).Background(pal.popover)
+		menu := ui.Column(c.Key("ctx-menu")).Absolute().Left(mx).Top(my).Width(menuW).Padding(6).Gap(2).Radius(10).Background(pal.popover)
 		floating(menu, pal)
 		tab := a.expTab()
 		target := a.exp.CtxTarget
