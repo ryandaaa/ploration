@@ -485,12 +485,42 @@ func (s *Store) LoadSettings() (model.AppSettings, error) {
 		cfg.SidebarWidth = 250
 	}
 	if cfg.RightWidth <= 0 {
-		cfg.RightWidth = 280
+		cfg.RightWidth = 290
 	}
 	if cfg.Wash == "" {
-		cfg.Wash = "rex"
+		cfg.Wash = "paper"
+	}
+	if cfg.ExplorerView == "" {
+		cfg.ExplorerView = "details"
 	}
 	return cfg, nil
+}
+
+func (s *Store) SavePinnedFolders(paths []string) error {
+	data, err := json.Marshal(paths)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Execute(context.Background(), `
+		INSERT INTO kv (key, value) VALUES ('pinned_folders', ?)
+		ON CONFLICT(key) DO UPDATE SET value = excluded.value
+	`, string(data))
+	return err
+}
+
+func (s *Store) LoadPinnedFolders() ([]string, error) {
+	rows, err := s.db.Query(context.Background(), `SELECT value FROM kv WHERE key = 'pinned_folders'`)
+	if err != nil {
+		return nil, err
+	}
+	if len(rows.Values) == 0 {
+		return nil, nil
+	}
+	var out []string
+	if err := json.Unmarshal([]byte(asString(rows.Values[0][0])), &out); err != nil {
+		return nil, nil
+	}
+	return out, nil
 }
 
 func scanRecent(r []any) model.RecentItem {

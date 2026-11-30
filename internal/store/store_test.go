@@ -216,6 +216,16 @@ func TestStoreSadPathsAndConcurrency(t *testing.T) {
 	}
 	wg.Wait()
 
+	// Pinned folders round-trip
+	pins := []string{"/tmp/docs", "/tmp/music"}
+	if err := st.SavePinnedFolders(pins); err != nil {
+		t.Fatal(err)
+	}
+	gotPins, err := st.LoadPinnedFolders()
+	if err != nil || len(gotPins) != 2 || gotPins[0] != "/tmp/docs" {
+		t.Fatalf("pinned folders = %+v, err=%v", gotPins, err)
+	}
+
 	// Closed store returns ErrClosed
 	if err := st.Close(); err != nil {
 		t.Fatal(err)

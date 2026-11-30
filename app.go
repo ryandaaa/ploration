@@ -118,6 +118,9 @@ type App struct {
 	searchMatches []model.SearchMatch
 	searchIdx     int
 
+	// File Explorer state
+	exp *ExplorerState
+
 	// Deferred callbacks executed after UI frame
 	later []func()
 	mu    sync.Mutex
@@ -170,6 +173,7 @@ func newApp(dbPath string) (*App, error) {
 	if cfg.LastFolder != "" {
 		a.scanFolderFiles(cfg.LastFolder)
 	}
+	a.initExplorer()
 	return a, nil
 }
 
@@ -337,9 +341,25 @@ func (a *App) OpenPath(path string) error {
 	info, err := os.Stat(path)
 	if err == nil && info.IsDir() {
 		a.openFolder(path)
+		if a.exp != nil {
+			a.OpenExplorerDir(path)
+		}
 		return nil
 	}
+	if a.exp != nil {
+		if tab := a.expTab(); tab != nil {
+			tab.History = append(tab.History[:tab.HistIdx+1], TabLocation{
+				Dir:       filepath.Dir(path),
+				MediaPath: path,
+			})
+			tab.HistIdx = len(tab.History) - 1
+			tab.Title = filepath.Base(path)
+		}
+	}
+	return a.openMediaFile(path)
+}
 
+func (a *App) openMediaFile(path string) error {
 	a.saveProgress()
 
 	mt, err := model.DetectMediaType(path)
@@ -881,6 +901,10 @@ func (a *App) openDialogFolder() {
 
 func (a *App) appMenu() *mygo.Menu {
 	fileItems := []*mygo.MenuItem{
+		{Label: "New Tab", Accelerator: "CmdOrCtrl+T", Click: func(*mygo.MenuItem, *mygo.Window) { a.runOnUI(func() { a.NewTab(homeOrRoot()) }) }},
+		{Label: "Close Tab", Accelerator: "CmdOrCtrl+W", Click: func(*mygo.MenuItem, *mygo.Window) { a.runOnUI(func() { a.CloseTab(a.exp.ActiveTab) }) }},
+		mygo.Separator(),
+		{Label: "New Folder…", Accelerator: "CmdOrCtrl+Shift+N", Click: func(*mygo.MenuItem, *mygo.Window) { a.runOnUI(func() { a.OpenNewItemDialog(true) }) }},
 		{Label: "Open File…", Accelerator: "CmdOrCtrl+O", Click: func(*mygo.MenuItem, *mygo.Window) { a.openDialogFile() }},
 		{Label: "Open Folder…", Accelerator: "CmdOrCtrl+Shift+O", Click: func(*mygo.MenuItem, *mygo.Window) { a.openDialogFolder() }},
 		mygo.Separator(),
