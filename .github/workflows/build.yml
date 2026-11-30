@@ -1,0 +1,154 @@
+name: Build & Package WannaWave
+
+on:
+  push:
+    branches:
+      - main
+      - setup/environment
+      - "feat/**"
+    tags:
+      - "v*"
+  pull_request:
+    branches:
+      - main
+      - setup/environment
+  workflow_dispatch:
+    inputs:
+      create_release:
+        description: "Publish artifacts as a GitHub Release"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  linux-deb:
+    name: Build & Verify Linux (.deb / .rpm / .tar.gz)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Go toolchain
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Ensure Go 1.27.4 matches go.mod
+        run: |
+          if ! go version | grep -q 'go1\.27\.'; then
+            rm -rf /tmp/go127 && mkdir -p /tmp/go127
+            curl -fsSL "https://go.dev/dl/go1.27.4.linux-amd64.tar.gz" | tar -C /tmp/go127 -xzf -
+            echo "/tmp/go127/go/bin" >> "$GITHUB_PATH"
+          fi
+
+      - name: Install Linux runtime & packaging dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libgtk-3-0t64 || sudo apt-get install -y -qq libgtk-3-0
+          sudo apt-get install -y -qq libmpv2 ffmpeg rpm xdg-utils xvfb
+
+      - name: Download PDFium runtime library for tests
+        run: |
+          mkdir -p "$HOME/.local/lib"
+          curl -fsSL "https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F8179/pdfium-linux-x64.tgz" \
+            | tar -C /tmp -xzf - lib/libpdfium.so
+          mv /tmp/lib/libpdfium.so "$HOME/.local/lib/libpdfium.so"
+          echo "LD_LIBRARY_PATH=$HOME/.local/lib:${LD_LIBRARY_PATH:-}" >> "$GITHUB_ENV"
+
+      - name: Build, test (-race), and verify .deb packages (amd64 & arm64)
+        env:
+          RUN_TESTS: "1"
+          PLATFORMS: "linux/amd64,linux/arm64"
+        run: |
+          chmod +x scripts/build.sh
+          ./scripts/build.sh
+
+      - name: Test installing and launching built .deb on Ubuntu
+        run: |
+          DEB_FILE="$(realpath build/linux-amd64/wannawave_*_amd64.deb | head -n1)"
+          sudo apt-get install -y "$DEB_FILE"
+          which wannawave
+          ls -la /opt/wannawave /usr/bin/wannawave /usr/share/applications/wannawave.desktop
+          # Launch briefly inside virtual Xvfb display to verify zero missing shared libs or startup crashes.
+          rc=0
+          timeout 4s xvfb-run -a wannawave || rc=$?
+          if [ "$rc" -ne 0 ] && [ "$rc" -ne 124 ]; then
+            echo "wannawave crashed on startup with exit code $rc"
+            exit "$rc"
+          fi
+
+      - name: Collect Linux artifacts
+        run: |
+          mkdir -p dist-artifacts
+          cp build/linux-amd64/*.deb dist-artifacts/
+          cp build/linux-amd64/*.rpm dist-artifacts/
+          cp build/linux-amd64/*.tar.gz dist-artifacts/
+          cp build/linux-arm64/*.deb dist-artifacts/
+          cp build/linux-arm64/*.tar.gz dist-artifacts/
+          cp build/SHA256SUMS.txt dist-artifacts/
+
+      - name: Upload Linux packages (.deb, .rpm, .tar.gz)
+        uses: actions/upload-artifact@v4
+        with:
+          name: wannawave-linux-packages
+          path: dist-artifacts/
+          retention-days: 30
+
+  cross-builds:
+    name: Build Windows & macOS binaries
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Go toolchain
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Ensure Go 1.27.4 matches go.mod
+        run: |
+          if ! go version | grep -q 'go1\.27\.'; then
+            rm -rf /tmp/go127 && mkdir -p /tmp/go127
+            curl -fsSL "https://go.dev/dl/go1.27.4.linux-amd64.tar.gz" | tar -C /tmp/go127 -xzf -
+            echo "/tmp/go127/go/bin" >> "$GITHUB_PATH"
+          fi
+
+      - name: Build Windows (amd64) & macOS (arm64)
+        run: |
+          go tool mygo build -platform windows/amd64,darwin/arm64 -skip-installer -skip-dmg
+          mkdir -p dist-cross
+          cp build/windows-amd64/wannawave.exe dist-cross/wannawave-windows-amd64.exe || true
+          tar -C build/darwin-arm64 -czf dist-cross/wannawave-darwin-arm64.tar.gz .
+
+      - name: Upload Windows & macOS builds
+        uses: actions/upload-artifact@v4
+        with:
+          name: wannawave-desktop-cross
+          path: dist-cross/
+          retention-days: 30
+
+  release:
+    name: Publish GitHub Release
+    needs: [linux-deb, cross-builds]
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.create_release == true
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: "${{ github.ref_type == 'tag' && github.ref_name || format('v0.1.0-build.{0}', github.run_number) }}"
+          name: "WannaWave ${{ github.ref_type == 'tag' && github.ref_name || format('Build {0}', github.run_number) }}"
+          generate_release_notes: true
+          files: |
+            artifacts/wannawave-linux-packages/*
+            artifacts/wannawave-desktop-cross/*
