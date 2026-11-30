@@ -63,9 +63,7 @@ func (a *App) explorerTabBar(c *ui.Context, pal *palette, bar ui.TitleBar, showL
 					tbox := ui.Row(c.Key(fmt.Sprintf("exp-tab-%d", tab.ID))).Height(32).
 						MinWidth(100).MaxWidth(190).Padding(0, 8, 0, 10).Gap(6).Radius(8).
 						Background(bg).AlignItems(ui.Center)
-					if active {
-						tbox.Border(1, pal.divider)
-					} else if tbox.Hovered() {
+					if !active && tbox.Hovered() {
 						tbox.Background(pal.rowHover)
 					}
 					if dropped := tbox.DroppedFiles(); len(dropped) > 0 {
@@ -630,7 +628,7 @@ func (a *App) explorerDetailsRows(c *ui.Context, pal *palette, tab *ExplorerTab,
 		sel := tab.Selected[e.Path]
 		row := ui.Row(c.Key("erow-"+e.Path)).Height(rowH).Padding(0, 8).Gap(8).AlignItems(ui.Center).Radius(6).Margin(0, 0, 2, 0)
 		if sel {
-			row.Background(pal.accent.Alpha(0.14)).Border(1, pal.accent.Alpha(0.4))
+			row.Background(pal.accent.Alpha(0.14))
 		} else if row.Hovered() {
 			row.Background(pal.rowHover)
 		}
@@ -709,7 +707,7 @@ func (a *App) explorerListView(c *ui.Context, pal *palette, tab *ExplorerTab, co
 			sel := tab.Selected[e.Path]
 			cell := ui.Row(c.Key("lrow-"+e.Path)).Width(itemW).Height(itemH).Padding(0, 10).Gap(8).AlignItems(ui.Center).Radius(8)
 			if sel {
-				cell.Background(pal.accent.Alpha(0.14)).Border(1, pal.accent.Alpha(0.4))
+				cell.Background(pal.accent.Alpha(0.14))
 			} else if cell.Hovered() {
 				cell.Background(pal.rowHover)
 			}
@@ -747,11 +745,9 @@ func (a *App) explorerGridView(c *ui.Context, pal *palette, tab *ExplorerTab, co
 			sel := tab.Selected[e.Path]
 			card := ui.Column(c.Key("grow-"+e.Path)).Width(cardW).Padding(10).Gap(6).Radius(10).AlignItems(ui.Center)
 			if sel {
-				card.Background(pal.accent.Alpha(0.14)).Border(1, pal.accent.Alpha(0.45))
+				card.Background(pal.accent.Alpha(0.14))
 			} else if card.Hovered() {
 				card.Background(pal.rowHover)
-			} else {
-				card.Background(pal.controlHover).Border(1, pal.divider)
 			}
 			if cutSet[e.Path] {
 				card.Opacity(0.55)
@@ -764,7 +760,7 @@ func (a *App) explorerGridView(c *ui.Context, pal *palette, tab *ExplorerTab, co
 			}
 
 			card.Children(func() {
-				thumbBox := ui.Box(c).Size(76, 60).Radius(6).Center().Background(pal.card).Clip()
+				thumbBox := ui.Box(c).Size(76, 60).Radius(6).Center().Background(pal.controlHover).Clip()
 				thumbBox.Children(func() {
 					var bmp *ui.Bitmap
 					if e.IsImage || e.MediaType == model.MediaPDF || e.MediaType == model.MediaEPUB {
@@ -809,7 +805,7 @@ func (a *App) checkInternalDropTarget(el ui.Element, dstDir string, pal *palette
 		return
 	}
 	if el.Hovered() && !slices.Contains(a.exp.DragPaths, dstDir) {
-		el.Border(1.5, pal.accent)
+		el.Background(pal.accent.Alpha(0.16))
 		a.exp.DragHoverDir = dstDir
 	}
 }
@@ -825,8 +821,8 @@ func (a *App) wireEntryInteraction(c *ui.Context, tab *ExplorerTab, e explorer.E
 		a.checkInternalDropTarget(el, e.Path, activeLook(c).pal)
 	}
 	if !isMobile {
-		if _, _, dragging := el.Dragged(); dragging {
-			if len(a.exp.DragPaths) == 0 {
+		if dx, dy, dragging := el.Dragged(); dragging {
+			if len(a.exp.DragPaths) == 0 && (dx != 0 || dy != 0) {
 				if !tab.Selected[e.Path] {
 					a.SelectEntry(tab, e.Path, false, false)
 				}
