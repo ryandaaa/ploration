@@ -9,5 +9,16 @@
     { "ext": ["pdf"], "name": "PDF Document", "role": "Viewer" },
     { "ext": ["md", "markdown"], "name": "Markdown Document", "role": "Viewer" },
     { "ext": ["epub"], "name": "EPUB Book", "role": "Viewer" }
-  ]
+  ],
+  "linux": {
+    "comment": "Native File Explorer, Video, Music, PDF, Markdown, and EPUB Workspace",
+    "categories": ["Utility", "FileManager", "AudioVideo", "Office"],
+    "webview": false,
+    "command": "wannawave",
+    "depends": {
+      "deb": ["libmpv2 | libmpv1", "xdg-utils"],
+      "rpm": ["mpv-libs", "xdg-utils"],
+      "arch": ["mpv", "xdg-utils"]
+    }
+  }
 }
