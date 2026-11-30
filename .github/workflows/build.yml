@@ -69,7 +69,7 @@ jobs:
 
       - name: Test installing and launching built .deb on Ubuntu
         run: |
-          DEB_FILE="$(ls build/linux-amd64/wannawave_*_amd64.deb | head -n1)"
+          DEB_FILE="$(realpath build/linux-amd64/wannawave_*_amd64.deb | head -n1)"
           sudo apt-get install -y "$DEB_FILE"
           which wannawave
           ls -la /opt/wannawave /usr/bin/wannawave /usr/share/applications/wannawave.desktop
