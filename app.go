@@ -28,9 +28,9 @@ const (
 	defaultSidebarW = 248
 	minSidebarW     = 190
 	maxSidebarW     = 360
-	defaultRightW   = 296
-	minRightW       = 220
-	maxRightW       = 400
+	defaultRightW   = 320
+	minRightW       = 240
+	maxRightW       = 420
 	mobileBreakpoint = 720
 )
 
@@ -122,8 +122,9 @@ type App struct {
 	exp *ExplorerState
 
 	// Deferred callbacks executed after UI frame
-	later []func()
-	mu    sync.Mutex
+	later     []func()
+	pendingUI []func()
+	mu        sync.Mutex
 }
 
 func newApp(dbPath string) (*App, error) {
@@ -198,7 +199,23 @@ func (a *App) runOnUI(fn func()) {
 		a.win.Update(fn)
 		return
 	}
-	fn()
+	a.mu.Lock()
+	a.pendingUI = append(a.pendingUI, fn)
+	a.mu.Unlock()
+}
+
+func (a *App) drainPendingUI() {
+	a.mu.Lock()
+	if len(a.pendingUI) == 0 {
+		a.mu.Unlock()
+		return
+	}
+	fns := a.pendingUI
+	a.pendingUI = nil
+	a.mu.Unlock()
+	for _, fn := range fns {
+		fn()
+	}
 }
 
 func (a *App) defer_(fn func()) {
@@ -242,7 +259,9 @@ func (a *App) setWash(w string) {
 
 func (a *App) setAppearance(mode string) {
 	a.cfg.Appearance = mode
-	mygo.Theme.SetSource(mygo.ThemeSource(mode))
+	if a.win != nil {
+		mygo.Theme.SetSource(mygo.ThemeSource(mode))
+	}
 	a.saveSettings()
 }
 
@@ -410,6 +429,9 @@ func (a *App) openMediaFile(path string) error {
 		a.loadAnnotations(abs)
 		a.refreshRecents()
 		a.mobileLeft = false
+		if a.rightTab == 4 {
+			a.rightTab = 3
+		}
 		return nil
 	}
 
@@ -536,6 +558,9 @@ func (a *App) openMediaFile(path string) error {
 	a.loadAnnotations(abs)
 	a.refreshRecents()
 	a.mobileLeft = false
+	if a.rightTab == 4 {
+		a.rightTab = 0
+	}
 	if a.win != nil {
 		a.win.SetTitle(a.activeTitle + " - WannaWave")
 	}

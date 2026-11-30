@@ -485,7 +485,7 @@ func (s *Store) LoadSettings() (model.AppSettings, error) {
 		cfg.SidebarWidth = 250
 	}
 	if cfg.RightWidth <= 0 {
-		cfg.RightWidth = 290
+		cfg.RightWidth = 320
 	}
 	if cfg.Wash == "" {
 		cfg.Wash = "paper"

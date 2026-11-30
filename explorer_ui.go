@@ -260,32 +260,38 @@ func (a *App) explorerNavBar(c *ui.Context, pal *palette, tab *ExplorerTab, comp
 			})
 		} else {
 			addrBox.Children(func() {
-				ui.ScrollHorizontal(c.Key("crumb-scroll")).Grow(1).MinWidth(0).Scrollbars(false).Children(func() {
-					ui.Row(c).Gap(2).AlignItems(ui.Center).Children(func() {
-						crumbs := explorer.Breadcrumbs(loc.Dir)
-						for i, seg := range crumbs {
-							s := seg
-							if i > 0 {
-								ui.Icon(c, chevronRightIcon).Size(10, 10).TextColor(pal.textFaint).Shrink(0)
+				if compact && len(explorer.Breadcrumbs(loc.Dir)) > 0 {
+					crumbs := explorer.Breadcrumbs(loc.Dir)
+					curSeg := crumbs[len(crumbs)-1]
+					ui.Text(c, curSeg.Label).FontSize(12).FontWeight(600).TextColor(pal.text).SingleLine().Ellipsis("...").Grow(1).MinWidth(0)
+				} else {
+					ui.ScrollHorizontal(c.Key("crumb-scroll")).Grow(1).MinWidth(0).Scrollbars(false).Children(func() {
+						ui.Row(c).Gap(2).AlignItems(ui.Center).Children(func() {
+							crumbs := explorer.Breadcrumbs(loc.Dir)
+							for i, seg := range crumbs {
+								s := seg
+								if i > 0 {
+									ui.Icon(c, chevronRightIcon).Size(10, 10).TextColor(pal.textFaint).Shrink(0)
+								}
+								b := ui.ButtonBase(c.Key(fmt.Sprintf("crumb-%d-%s", i, s.Path))).Height(btnSz - 4).Padding(0, 6).Radius(5).
+									Center().TextColor(pal.text).Label("Open " + s.Label)
+								if b.Hovered() {
+									b.Background(pal.rowHover)
+								}
+								if dropped := b.DroppedFiles(); len(dropped) > 0 {
+									a.defer_(func() { a.RunCopyOrMove(dropped, s.Path, false, nil) })
+								}
+								a.checkInternalDropTarget(b, s.Path, pal)
+								b.Children(func() {
+									ui.Text(c, s.Label).FontSize(12).FontWeight(500).SingleLine()
+								})
+								if b.Clicked() {
+									a.defer_(func() { a.OpenExplorerDir(s.Path) })
+								}
 							}
-							b := ui.ButtonBase(c.Key(fmt.Sprintf("crumb-%d-%s", i, s.Path))).Height(btnSz - 4).Padding(0, 6).Radius(5).
-								Center().TextColor(pal.text).Label("Open " + s.Label)
-							if b.Hovered() {
-								b.Background(pal.rowHover)
-							}
-							if dropped := b.DroppedFiles(); len(dropped) > 0 {
-								a.defer_(func() { a.RunCopyOrMove(dropped, s.Path, false, nil) })
-							}
-							a.checkInternalDropTarget(b, s.Path, pal)
-							b.Children(func() {
-								ui.Text(c, s.Label).FontSize(12).FontWeight(500).SingleLine()
-							})
-							if b.Clicked() {
-								a.defer_(func() { a.OpenExplorerDir(s.Path) })
-							}
-						}
+						})
 					})
-				})
+				}
 				if iconBtnTiny(c, "addr-edit-btn", renameIcon, "Edit path (Ctrl+L)", pal) {
 					tab.AddrEditing = true
 					tab.AddrBuf = loc.Dir
@@ -294,15 +300,19 @@ func (a *App) explorerNavBar(c *ui.Context, pal *palette, tab *ExplorerTab, comp
 			})
 		}
 
-		// Folder Search Box (hidden when ultra-narrow unless toggled; sits at right on desktop)
+		// Folder Search Box
 		searchW := float32(210)
 		if compact {
-			searchW = 135
+			searchW = 104
 		}
 		ui.Row(c.Key("exp-search-box")).Width(searchW).Shrink(0).Height(btnSz + 2).Padding(0, 8).Gap(6).Radius(8).
 			Background(pal.controlHover).Border(1, pal.divider).AlignItems(ui.Center).Children(func() {
 			ui.Icon(c, searchIcon).Size(13, 13).TextColor(pal.textMuted).Shrink(0)
-			sin := ui.TextInputBase(c.Key("exp-search-in"), &tab.SearchQ).Placeholder("Search folder").Grow(1).MinWidth(0).FontSize(12)
+			ph := "Search folder"
+			if compact {
+				ph = "Search"
+			}
+			sin := ui.TextInputBase(c.Key("exp-search-in"), &tab.SearchQ).Placeholder(ph).Grow(1).MinWidth(0).FontSize(12)
 			if sin.Changed() || sin.Submitted() {
 				q := tab.SearchQ
 				a.runTabSearch(tab, q)
@@ -1224,7 +1234,7 @@ func (a *App) explorerConfirmDeleteModal(c *ui.Context, pal *palette) {
 		panel := ui.Column(c.Key("del-panel")).Width(420).Padding(18).Gap(12).Radius(12).Background(pal.popover)
 		floating(panel, pal)
 		panel.Children(func() {
-			ui.Text(c, "Delete Permanently").FontSize(14.5).FontWeight(600).TextColor(pal.danger)
+			ui.Text(c, "Confirm Permanent Delete").FontSize(14.5).FontWeight(600).TextColor(pal.danger)
 			ui.Textf(c, "Permanently delete %d selected item(s)? This cannot be undone.", len(a.exp.ConfirmDelPaths)).
 				FontSize(12.5).TextColor(pal.text)
 			ui.Row(c).Gap(8).Children(func() {

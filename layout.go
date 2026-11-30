@@ -31,6 +31,7 @@ func b2f(b bool) float32 {
 }
 
 func (a *App) view(c *ui.Context) {
+	a.drainPendingUI()
 	pal := backdrop(c, ui.Box(c).PassThrough())
 	c.SetTheme(borderless(c, pal))
 
@@ -278,16 +279,6 @@ func (a *App) sidebarContent(c *ui.Context, pal *palette, bar ui.TitleBar, isMob
 			ui.Row(c).Height(24).Padding(0, 6).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, "DRIVES & FOLDERS").FontSize(10.5).FontWeight(600).TextColor(pal.textFaint).SingleLine()
 			})
-			for _, dr := range a.exp.Drives {
-				d := dr
-				active := !curLoc.RecentMode && curLoc.MediaPath == "" && curLoc.Dir == d.Path
-				if navSideRow(c, "drv-"+d.ID, driveIcon, d.Label, active, rowH, pal) {
-					a.defer_(func() {
-						a.OpenExplorerDir(d.Path)
-						a.mobileLeft = false
-					})
-				}
-			}
 			for i, rootNode := range a.exp.Tree {
 				a.renderTreeNode(c, pal, rootNode, 0, fmt.Sprintf("tn-%d", i), curLoc, rowH)
 			}
@@ -577,9 +568,27 @@ func (a *App) searchBar(c *ui.Context, pal *palette) {
 }
 
 func (a *App) rightInspector(c *ui.Context, pal *palette, isMobile bool) {
-	ui.Row(c).Height(topBarH).Shrink(0).Padding(0, 10).AlignItems(ui.Center).Gap(6).DragWindow().Children(func() {
-		ui.Segmented(c.Key("right-tabs"), &a.rightTab, "TOC", "Marks", "Notes", "Queue", "Preview").
-			Label("Inspector Tabs").Grow(1)
+	ui.Row(c).Height(topBarH).Shrink(0).Padding(0, 8).AlignItems(ui.Center).Gap(4).
+		BorderWidth(0, 0, 1, 0).BorderColor(pal.divider).DragWindow().Children(func() {
+		ui.ScrollHorizontal(c.Key("rtab-scroll")).Grow(1).MinWidth(0).Scrollbars(false).Children(func() {
+			ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+				tabs := []struct {
+					label string
+					idx   int
+				}{
+					{"Preview", 4},
+					{"TOC", 0},
+					{"Marks", 1},
+					{"Notes", 2},
+					{"Queue", 3},
+				}
+				for _, tb := range tabs {
+					if chipButton(c, fmt.Sprintf("rtab-%d", tb.idx), tb.label, a.rightTab == tb.idx, pal) {
+						a.rightTab = tb.idx
+					}
+				}
+			})
+		})
 		if isMobile {
 			iconButton(c, "mob-right-close", closeIcon, "Close", pal, false, func() { a.mobileRight = false })
 		}

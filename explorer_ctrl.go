@@ -161,6 +161,9 @@ func (a *App) initExplorer() {
 	})
 	exp.buildTreeRoots()
 	a.exp = exp
+	if a.cfg.ShowPreview {
+		a.rightTab = 4
+	}
 
 	a.NewTab(startDir)
 }
@@ -327,6 +330,9 @@ func (a *App) clearActiveViewerState() {
 	a.activeTitle = ""
 	a.activeType = ""
 	a.loadErr = ""
+	if a.cfg.ShowPreview {
+		a.rightTab = 4
+	}
 }
 
 func (a *App) updateWindowTitle(title string) {
@@ -748,7 +754,9 @@ func (a *App) CopySelection(cut bool) {
 	}
 	a.exp.ClipPaths = append([]string(nil), paths...)
 	a.exp.ClipCut = cut
-	_ = mygo.Clipboard.WriteFiles(paths...)
+	if a.win != nil {
+		_ = mygo.Clipboard.WriteFiles(paths...)
+	}
 	if cut {
 		a.toast(fmt.Sprintf("Cut %d item(s) to clipboard", len(paths)))
 	} else {
@@ -763,7 +771,9 @@ func (a *App) CopyAsPath() {
 		return
 	}
 	joined := strings.Join(paths, "\n")
-	mygo.Clipboard.WriteText(joined)
+	if a.win != nil {
+		mygo.Clipboard.WriteText(joined)
+	}
 	a.toast(fmt.Sprintf("Copied %d path(s)", len(paths)))
 }
 
@@ -782,7 +792,7 @@ func (a *App) PasteIntoActiveDir() {
 func (a *App) PasteIntoDir(dstDir string) {
 	srcs := append([]string(nil), a.exp.ClipPaths...)
 	move := a.exp.ClipCut
-	if len(srcs) == 0 {
+	if len(srcs) == 0 && a.win != nil {
 		if sysFiles, err := mygo.Clipboard.ReadFiles(); err == nil && len(sysFiles) > 0 {
 			srcs = sysFiles
 			move = false
@@ -1110,10 +1120,13 @@ func (a *App) ToggleShowHidden() {
 }
 
 func (a *App) TogglePreviewPane() {
-	a.cfg.ShowPreview = !a.cfg.ShowPreview
-	if a.cfg.ShowPreview {
+	if a.cfg.RightHidden || a.rightTab != 4 {
 		a.cfg.RightHidden = false
-		a.rightTab = 4 // Preview tab index
+		a.cfg.ShowPreview = true
+		a.rightTab = 4
+	} else {
+		a.cfg.ShowPreview = false
+		a.cfg.RightHidden = true
 	}
 	a.saveSettings()
 }

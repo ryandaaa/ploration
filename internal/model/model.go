@@ -404,7 +404,7 @@ func DefaultSettings() AppSettings {
 		ReaderTheme:    ReaderPaper,
 		ReaderFontSize: 16,
 		SidebarWidth:   250,
-		RightWidth:     290,
+		RightWidth:     320,
 		MusicVolume:    0.85,
 		PlaybackSpeed:  1.0,
 		Repeat:         RepeatOff,
