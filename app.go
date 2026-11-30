@@ -348,11 +348,14 @@ func (a *App) OpenPath(path string) error {
 	}
 	if a.exp != nil {
 		if tab := a.expTab(); tab != nil {
-			tab.History = append(tab.History[:tab.HistIdx+1], TabLocation{
-				Dir:       filepath.Dir(path),
-				MediaPath: path,
-			})
-			tab.HistIdx = len(tab.History) - 1
+			cur := tab.location()
+			if cur.MediaPath != path {
+				tab.History = append(tab.History[:tab.HistIdx+1], TabLocation{
+					Dir:       filepath.Dir(path),
+					MediaPath: path,
+				})
+				tab.HistIdx = len(tab.History) - 1
+			}
 			tab.Title = filepath.Base(path)
 		}
 	}

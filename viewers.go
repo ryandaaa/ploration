@@ -76,12 +76,19 @@ func (a *App) errorView(c *ui.Context, pal *palette) {
 				}
 				if a.activePath != "" {
 					if actionButton(c, "err-remove", "Remove from Recents", false, pal) {
-						_ = a.store.RemoveRecent(a.activePath)
+						p := a.activePath
+						_ = a.store.RemoveRecent(p)
 						a.refreshRecents()
 						a.loadErr = ""
 						a.activePath = ""
 						a.activeTitle = ""
 						a.activeType = ""
+						dir := filepath.Dir(p)
+						if a.exp != nil && isDirPath(dir) {
+							a.OpenExplorerDir(dir)
+						} else if a.exp != nil {
+							a.OpenRecentMediaView()
+						}
 					}
 				}
 			})

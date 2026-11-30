@@ -174,10 +174,17 @@ func TestAppHomeSettingsAndPalette(t *testing.T) {
 	a := testAppInstance(t)
 	tt := ui.NewTester(a.view, 1180, 760)
 	tt.Frame()
-	if !tt.HasText("All-in-One Lightweight Media & Reader") {
-		t.Fatalf("home text missing; texts=%q", tt.Texts())
+	if !tt.HasText("QUICK ACCESS") || !tt.HasText("New Folder") {
+		t.Fatalf("explorer home missing; texts=%q", tt.Texts())
 	}
-	saveShot(t, tt, "01_home_light_petal")
+	saveShot(t, tt, "01_explorer_light_paper")
+	if err := tt.Click("Recent Media"); err != nil {
+		t.Fatalf("click Recent Media: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("All-in-One Lightweight Media & Reader") {
+		t.Fatalf("recent media text missing; texts=%q", tt.Texts())
+	}
 
 	// Open settings and switch wash + reader theme + dark mode
 	if err := tt.Click("Themes & Settings"); err != nil {
@@ -404,7 +411,7 @@ func TestAppEPUBPowerReaderAndMobileLayout(t *testing.T) {
 	ttMob := ui.NewTester(a.view, 390, 844)
 	ttMob.Frame()
 	saveShot(t, ttMob, "08_mobile_epub")
-	if err := ttMob.Click("Library & Recent"); err != nil {
+	if err := ttMob.Click("Navigation & Library"); err != nil {
 		t.Fatalf("open mobile drawer: %v", err)
 	}
 	ttMob.Advance(700 * time.Millisecond)
@@ -468,7 +475,7 @@ func TestAppSadPathsAndErrorRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if len(a.recents) != 0 || !tt.HasText("All-in-One Lightweight Media & Reader") {
+	if len(a.recents) != 0 || tt.HasText("Could not open file") {
 		t.Fatalf("Remove from Recents failed: recents=%d, texts=%q", len(a.recents), tt.Texts())
 	}
 

@@ -116,10 +116,15 @@ type ExplorerState struct {
 	PreviewErr     string
 	PreviewCancel  context.CancelFunc
 
-	// Marquee drag selection box (relative to file list viewport)
+	// Marquee drag selection box (relative to file scroll container)
 	MarqueeActive bool
 	MarqueeStart  ui.Point
 	MarqueeCur    ui.Point
+
+	// Internal drag-and-drop move state
+	DragPaths      []string
+	DragHoverDir   string
+	DragPendingDst string
 
 	MultiSelectMobile bool
 }

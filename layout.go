@@ -3,15 +3,13 @@ package main
 import (
 	"fmt"
 	"math"
-	"path/filepath"
-	"runtime"
-	"slices"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/mobile"
 
+	"wannawave/internal/explorer"
 	"wannawave/internal/model"
 )
 
@@ -55,6 +53,7 @@ func (a *App) view(c *ui.Context) {
 		a.desktopShell(c, pal, bar, row)
 	}
 
+	a.explorerOverlays(c, pal)
 	a.paletteOverlay(c, pal)
 	a.settingsOverlay(c, pal)
 
@@ -189,7 +188,7 @@ func (a *App) sidebarContent(c *ui.Context, pal *palette, bar ui.TitleBar, isMob
 	}
 	ui.Row(c).Height(topBarH).Shrink(0).AlignItems(ui.Center).Padding(0, 10, 0, leadPad).Gap(4).DragWindow().Children(func() {
 		if !isMobile {
-			iconButton(c, "side-toggle", sidebarIcon, "Toggle Sidebar", pal, false, a.toggleSidebar)
+			iconButton(c, "side-toggle", sidebarIcon, "Toggle Navigation Pane", pal, false, a.toggleSidebar)
 		}
 		ui.Text(c, "WannaWave").FontSize(13.5).FontWeight(600).TextColor(pal.text).SingleLine()
 		ui.Spacer(c)
@@ -197,66 +196,142 @@ func (a *App) sidebarContent(c *ui.Context, pal *palette, bar ui.TitleBar, isMob
 		iconButton(c, "open-folder", folderIcon, "Open Folder", pal, false, a.openDialogFolder)
 	})
 
-	// Media filter chips
-	ui.Row(c).Padding(0, 10, 8, 10).Gap(4).Wrap().Children(func() {
-		filters := []struct {
-			label string
-			mt    model.MediaType
-		}{
-			{"All", ""},
-			{"Video", model.MediaVideo},
-			{"Music", model.MediaMusic},
-			{"PDF", model.MediaPDF},
-			{"MD", model.MediaMarkdown},
-			{"EPUB", model.MediaEPUB},
-		}
-		for _, f := range filters {
-			if chipButton(c, "flt-"+f.label, f.label, a.filterType == f.mt, pal) {
-				a.filterType = f.mt
-				a.refreshRecents()
-			}
-		}
-	})
+	rowH := float32(34)
+	if isMobile {
+		rowH = 44
+	}
+	curTab := a.expTab()
+	curLoc := TabLocation{}
+	if curTab != nil {
+		curLoc = curTab.location()
+	}
 
-	// Scrollable library / folder + recents
 	ui.Scroll(c.Key("side-scroll")).Grow(1).Padding(0, 8, 10, 8).Children(func() {
-		if a.folderPath != "" && len(a.folderFiles) > 0 {
-			ui.Row(c).Height(26).Padding(0, 6).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, strings.ToUpper(filepath.Base(a.folderPath))).FontSize(10.5).FontWeight(600).TextColor(pal.textFaint).SingleLine().Ellipsis("…")
-				ui.Spacer(c)
-				ui.Textf(c, "%d", len(a.folderFiles)).FontSize(10.5).TextColor(pal.textFaint)
-			})
-			for i, it := range a.folderFiles {
-				if a.filterType != "" && it.MediaType != a.filterType {
-					continue
+		ui.Row(c).Height(24).Padding(0, 6).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, "QUICK ACCESS").FontSize(10.5).FontWeight(600).TextColor(pal.textFaint).SingleLine()
+			ui.Spacer(c)
+			if curLoc.Dir != "" && !curLoc.RecentMode {
+				lbl := "Pin Folder"
+				if a.IsPinnedFolder(curLoc.Dir) {
+					lbl = "Unpin Folder"
 				}
-				if i >= 60 {
-					break
+				if iconBtnTiny(c, "pin-cur-dir", pinIcon, lbl, pal) {
+					a.TogglePinFolder(curLoc.Dir)
 				}
-				a.sidebarItemRow(c, pal, "fld-"+it.Path, it, false)
 			}
-			ui.Box(c).Height(10)
+		})
+
+		if navSideRow(c, "nav-recents", homeIcon, "Recent Media", curLoc.RecentMode, rowH, pal) {
+			a.defer_(func() {
+				a.OpenRecentMediaView()
+				a.mobileLeft = false
+			})
 		}
 
-		ui.Row(c).Height(26).Padding(0, 6).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "RECENT").FontSize(10.5).FontWeight(600).TextColor(pal.textFaint).SingleLine()
+		if a.exp != nil {
+			for _, qp := range a.exp.QuickPlaces {
+				place := qp
+				active := !curLoc.RecentMode && curLoc.MediaPath == "" && curLoc.Dir == place.Path
+				ico := folderIcon
+				switch place.Kind {
+				case "home":
+					ico = homeIcon
+				case "music":
+					ico = musicIcon
+				case "videos":
+					ico = filmIcon
+				case "pictures":
+					ico = imageIcon
+				case "pin":
+					ico = pinIcon
+				}
+				row := ui.Row(c.Key("qp-"+place.ID)).Height(rowH).Padding(0, 8, 0, rowInset).Gap(8).AlignItems(ui.Center).Radius(7).Margin(0, 0, 1, 0)
+				if active {
+					row.Background(pal.accent.Alpha(0.14))
+				} else if row.Hovered() {
+					row.Background(pal.rowHover)
+				}
+				if dropped := row.DroppedFiles(); len(dropped) > 0 {
+					dst := place.Path
+					a.defer_(func() { a.RunCopyOrMove(dropped, dst, false, nil) })
+				}
+				row.Children(func() {
+					ui.Icon(c, ico).Size(14, 14).TextColor(pal.accent).Shrink(0)
+					ui.Text(c, place.Label).FontSize(12.5).FontWeight(500).TextColor(pal.text).SingleLine().Ellipsis("...").Grow(1).MinWidth(0)
+					if place.Kind == "pin" {
+						if iconBtnTiny(c, "unpin-"+place.Path, closeIcon, "Unpin", pal) {
+							p := place.Path
+							a.defer_(func() { a.TogglePinFolder(p) })
+						}
+					}
+				})
+				if row.Clicked() {
+					p := place.Path
+					a.defer_(func() {
+						a.OpenExplorerDir(p)
+						a.mobileLeft = false
+					})
+				}
+			}
+
+			ui.Box(c).Height(10)
+			ui.Row(c).Height(24).Padding(0, 6).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, "DRIVES & FOLDERS").FontSize(10.5).FontWeight(600).TextColor(pal.textFaint).SingleLine()
+			})
+			for _, dr := range a.exp.Drives {
+				d := dr
+				active := !curLoc.RecentMode && curLoc.MediaPath == "" && curLoc.Dir == d.Path
+				if navSideRow(c, "drv-"+d.ID, driveIcon, d.Label, active, rowH, pal) {
+					a.defer_(func() {
+						a.OpenExplorerDir(d.Path)
+						a.mobileLeft = false
+					})
+				}
+			}
+			for i, rootNode := range a.exp.Tree {
+				a.renderTreeNode(c, pal, rootNode, 0, fmt.Sprintf("tn-%d", i), curLoc, rowH)
+			}
+		}
+
+		ui.Box(c).Height(10)
+		ui.Row(c).Height(24).Padding(0, 6).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, "RECENT MEDIA").FontSize(10.5).FontWeight(600).TextColor(pal.textFaint).SingleLine()
 			ui.Spacer(c)
 			if len(a.recents) > 0 {
 				ui.Textf(c, "%d", len(a.recents)).FontSize(10.5).TextColor(pal.textFaint)
 			}
 		})
+		ui.Row(c).Padding(0, 4, 6, 4).Gap(4).Wrap().Children(func() {
+			filters := []struct {
+				label string
+				mt    model.MediaType
+			}{
+				{"All", ""},
+				{"Video", model.MediaVideo},
+				{"Music", model.MediaMusic},
+				{"PDF", model.MediaPDF},
+				{"MD", model.MediaMarkdown},
+				{"EPUB", model.MediaEPUB},
+			}
+			for _, f := range filters {
+				if chipButton(c, "flt-"+f.label, f.label, a.filterType == f.mt, pal) {
+					a.filterType = f.mt
+					a.refreshRecents()
+				}
+			}
+		})
 		if len(a.recents) == 0 {
-			ui.Text(c, "Drop files or click + to open video, music, PDF, Markdown, or EPUB.").
-				FontSize(12).TextColor(pal.textMuted).Padding(8, 6)
+			ui.Text(c, "Open or drop video, music, PDF, Markdown, or EPUB files to track recent history.").
+				FontSize(11.5).TextColor(pal.textMuted).Padding(6)
 		} else {
-			for _, it := range a.recents {
+			for _, it := range a.recents[:min(len(a.recents), 20)] {
 				a.sidebarItemRow(c, pal, "rec-"+it.Path, it, true)
 			}
 		}
 	})
 
 	// Sidebar Footer
-	ui.Row(c).Height(40).Shrink(0).Padding(0, 10).Gap(4).AlignItems(ui.Center).
+	ui.Row(c).Height(44).Shrink(0).Padding(0, 10).Gap(4).AlignItems(ui.Center).
 		BorderWidth(1, 0, 0, 0).BorderColor(pal.divider).Children(func() {
 		iconButton(c, "cmd-pal", searchIcon, "Quick Switcher (Ctrl+K)", pal, a.paletteOpen, func() {
 			a.paletteOpen = true
@@ -280,16 +355,73 @@ func (a *App) sidebarContent(c *ui.Context, pal *palette, bar ui.TitleBar, isMob
 		})
 		ui.Spacer(c)
 		if a.activePath != "" {
-			iconButton(c, "go-home", homeIcon, "Home", pal, false, func() {
-				a.saveProgress()
-				a.closeActiveMedia()
-				a.activeType = ""
-				a.activePath = ""
-				a.activeTitle = ""
-				a.loadErr = ""
-			})
+			iconButton(c, "go-home", upIcon, "Back to Folder", pal, false, a.GoBack)
 		}
 	})
+}
+
+func navSideRow(c *ui.Context, key string, svg *ui.SVG, label string, active bool, h float32, pal *palette) bool {
+	row := ui.Row(c.Key(key)).Height(h).Padding(0, 8, 0, rowInset).Gap(8).AlignItems(ui.Center).Radius(7).Margin(0, 0, 1, 0)
+	if active {
+		row.Background(pal.accent.Alpha(0.14))
+	} else if row.Hovered() {
+		row.Background(pal.rowHover)
+	}
+	row.Children(func() {
+		ui.Icon(c, svg).Size(14, 14).TextColor(pal.accent).Shrink(0)
+		ui.Text(c, label).FontSize(12.5).FontWeight(500).TextColor(pal.text).SingleLine().Ellipsis("...")
+	})
+	return row.Clicked()
+}
+
+func (a *App) renderTreeNode(c *ui.Context, pal *palette, node *explorer.TreeNode, depth int, prefix string, curLoc TabLocation, rowH float32) {
+	if node == nil || depth > 5 {
+		return
+	}
+	indent := float32(depth*12 + 6)
+	active := !curLoc.RecentMode && curLoc.MediaPath == "" && curLoc.Dir == node.Path
+	row := ui.Row(c.Key(prefix)).Height(rowH).Padding(0, 6, 0, indent).Gap(4).AlignItems(ui.Center).Radius(7)
+	if active {
+		row.Background(pal.accent.Alpha(0.14))
+	} else if row.Hovered() {
+		row.Background(pal.rowHover)
+	}
+	if dropped := row.DroppedFiles(); len(dropped) > 0 {
+		dst := node.Path
+		a.defer_(func() { a.RunCopyOrMove(dropped, dst, false, nil) })
+	}
+	row.Children(func() {
+		chev := chevronRightIcon
+		if node.Expanded {
+			chev = sortDescIcon
+		}
+		tog := ui.ButtonBase(c.Key(prefix+"-tog")).Size(22, 22).Radius(4).Center().TextColor(pal.textMuted).Label("Toggle " + node.Name)
+		if tog.Hovered() {
+			tog.Background(pal.rowHover).TextColor(pal.text)
+		}
+		tog.Children(func() { ui.Icon(c, chev).Size(11, 11) })
+		if tog.Clicked() {
+			n := node
+			a.defer_(func() { a.ToggleTreeNode(n) })
+		}
+		ui.Icon(c, folderIcon).Size(14, 14).TextColor(pal.accent).Shrink(0)
+		ui.Text(c, node.Name).FontSize(12).FontWeight(500).TextColor(pal.text).SingleLine().Ellipsis("...").Grow(1).MinWidth(0)
+	})
+	if row.Clicked() {
+		p := node.Path
+		a.defer_(func() {
+			a.OpenExplorerDir(p)
+			a.mobileLeft = false
+		})
+	}
+	if node.Expanded {
+		for idx, ch := range node.Children {
+			if idx >= 40 {
+				break
+			}
+			a.renderTreeNode(c, pal, ch, depth+1, fmt.Sprintf("%s-%d", prefix, idx), curLoc, rowH)
+		}
+	}
 }
 
 func (a *App) sidebarItemRow(c *ui.Context, pal *palette, key string, it model.RecentItem, allowRemove bool) {
@@ -370,7 +502,16 @@ func (a *App) mainCard(c *ui.Context, pal *palette, bar ui.TitleBar, showLeftBtn
 	card := ui.Column(c.Key("main-card")).Grow(1).MinHeight(0).Background(pal.card).Radius(12).Clip()
 	paned(card, pal)
 	card.Children(func() {
-		a.cardHeader(c, pal, bar, showLeftBtn, isMobile)
+		a.explorerTabBar(c, pal, bar, showLeftBtn, isMobile)
+		tab := a.expTab()
+		loc := TabLocation{}
+		if tab != nil {
+			loc = tab.location()
+		}
+
+		if (loc.MediaPath != "" || a.loadErr != "") && a.activePath != "" {
+			a.mediaNavigationStrip(c, pal, tab)
+		}
 		if a.searchOpen && a.activeType.IsReader() && a.loadErr == "" {
 			a.searchBar(c, pal)
 		}
@@ -378,7 +519,17 @@ func (a *App) mainCard(c *ui.Context, pal *palette, bar ui.TitleBar, showLeftBtn
 			switch {
 			case a.loadErr != "":
 				a.errorView(c, pal)
-			case a.activeType == "":
+			case loc.MediaPath != "" && a.activeType == model.MediaVideo:
+				a.videoView(c, pal)
+			case loc.MediaPath != "" && a.activeType == model.MediaMusic:
+				a.musicView(c, pal)
+			case loc.MediaPath != "" && a.activeType == model.MediaPDF:
+				a.pdfView(c, pal)
+			case loc.MediaPath != "" && a.activeType == model.MediaMarkdown:
+				a.markdownView(c, pal)
+			case loc.MediaPath != "" && a.activeType == model.MediaEPUB:
+				a.epubView(c, pal)
+			case loc.RecentMode:
 				a.homeView(c, pal)
 			case a.activeType == model.MediaVideo:
 				a.videoView(c, pal)
@@ -390,84 +541,13 @@ func (a *App) mainCard(c *ui.Context, pal *palette, bar ui.TitleBar, showLeftBtn
 				a.markdownView(c, pal)
 			case a.activeType == model.MediaEPUB:
 				a.epubView(c, pal)
+			default:
+				a.explorerView(c, pal, isMobile)
 			}
 		})
 
-		// Persistent Mini-Player whenever Music queue is active and user isn't currently on full Music screen.
 		if st := a.audio.State(); st.Active && a.activeType != model.MediaMusic {
 			a.miniPlayerBar(c, pal, st)
-		}
-	})
-}
-
-func (a *App) cardHeader(c *ui.Context, pal *palette, bar ui.TitleBar, showLeftBtn bool, isMobile bool) {
-	leftPad := float32(12)
-	if !isMobile && showLeftBtn && bar.Left > 0 {
-		leftPad = bar.Left + 8
-	}
-	ui.Row(c).Height(headerH).Shrink(0).Padding(0, 10, 0, leftPad).Gap(6).AlignItems(ui.Center).
-		BorderWidth(0, 0, 1, 0).BorderColor(pal.divider).DragWindow().Children(func() {
-		if isMobile {
-			iconButton(c, "mob-left", sidebarIcon, "Library & Recent", pal, a.mobileLeft, func() {
-				a.mobileLeft = !a.mobileLeft
-			})
-		} else if showLeftBtn {
-			iconButton(c, "hdr-left", sidebarIcon, "Show Sidebar", pal, false, a.toggleSidebar)
-			iconButton(c, "hdr-open", plusIcon, "Open File", pal, false, a.openDialogFile)
-		}
-
-		title := a.activeTitle
-		if title == "" {
-			title = "WannaWave"
-		}
-		if a.activeType != "" {
-			ui.Icon(c, mediaIcon(a.activeType)).Size(15, 15).TextColor(mediaAccent(a.activeType, pal)).Shrink(0)
-		}
-		ui.Text(c, title).FontSize(13).FontWeight(600).TextColor(pal.text).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
-		if a.activePath != "" && !isMobile {
-			ui.Text(c, filepath.Base(filepath.Dir(a.activePath))).FontSize(11.5).TextColor(pal.textFaint).SingleLine().Ellipsis("…").Shrink(1)
-		}
-		ui.Spacer(c)
-
-		if a.activeType.IsReader() && a.loadErr == "" {
-			iconButton(c, "hdr-find", searchIcon, "Find (Ctrl+F)", pal, a.searchOpen, func() {
-				a.searchOpen = !a.searchOpen
-			})
-		}
-		if a.activePath != "" && a.loadErr == "" {
-			iconButton(c, "hdr-bm", bookmarkIcon, "Bookmark (Ctrl+D)", pal, false, a.addCurrentBookmark)
-		}
-		if a.activeType == model.MediaMarkdown || a.activeType == model.MediaEPUB {
-			if !isMobile {
-				if chipButton(c, "rt-cycle", "Theme: "+string(a.cfg.ReaderTheme), false, pal) {
-					order := []model.ReaderTheme{model.ReaderPaper, model.ReaderLight, model.ReaderSepia, model.ReaderDark}
-					cur := slices.Index(order, a.cfg.ReaderTheme)
-					a.setReaderTheme(order[(cur+1)%len(order)])
-				}
-			}
-			iconButton(c, "font-dec", zoomOutIcon, "Smaller Text", pal, false, func() { a.adjustFontSize(-1) })
-			iconButton(c, "font-inc", zoomInIcon, "Larger Text", pal, false, func() { a.adjustFontSize(1) })
-		}
-		if isMobile {
-			iconButton(c, "mob-right", sidebarRightIcon, "Inspector", pal, a.mobileRight, func() {
-				a.mobileRight = !a.mobileRight
-			})
-		} else {
-			iconButton(c, "hdr-right", sidebarRightIcon, "Toggle Inspector", pal, !a.cfg.RightHidden, a.toggleRightSidebar)
-		}
-
-		// Native window controls when custom titlebar is active on Linux/Windows
-		if !isMobile && runtime.GOOS != "darwin" && a.win != nil {
-			ui.Box(c).Width(1).Height(16).Background(pal.divider).Margin(0, 2)
-			iconButton(c, "win-min", minIcon, "Minimize", pal, false, func() { a.win.Minimize() })
-			iconButton(c, "win-max", maxIcon, "Maximize", pal, false, func() {
-				if a.win.IsMaximized() {
-					a.win.Unmaximize()
-				} else {
-					a.win.Maximize()
-				}
-			})
-			iconButton(c, "win-close", closeIcon, "Close", pal, false, func() { a.win.Close() })
 		}
 	})
 }
@@ -476,7 +556,7 @@ func (a *App) searchBar(c *ui.Context, pal *palette) {
 	ui.Row(c).Height(38).Shrink(0).Padding(0, 12).Gap(8).AlignItems(ui.Center).
 		Background(pal.controlHover).BorderWidth(0, 0, 1, 0).BorderColor(pal.divider).Children(func() {
 		ui.Icon(c, searchIcon).Size(14, 14).TextColor(pal.textMuted)
-		in := ui.TextInputBase(c.Key("doc-search"), &a.searchQ).Placeholder("Search in document…").Grow(1).MinWidth(0).FontSize(12.5).AutoFocus()
+		in := ui.TextInputBase(c.Key("doc-search"), &a.searchQ).Placeholder("Search in document...").Grow(1).MinWidth(0).FontSize(12.5).AutoFocus()
 		if in.Changed() || in.Submitted() {
 			a.runSearch()
 		}
@@ -498,7 +578,7 @@ func (a *App) searchBar(c *ui.Context, pal *palette) {
 
 func (a *App) rightInspector(c *ui.Context, pal *palette, isMobile bool) {
 	ui.Row(c).Height(topBarH).Shrink(0).Padding(0, 10).AlignItems(ui.Center).Gap(6).DragWindow().Children(func() {
-		ui.Segmented(c.Key("right-tabs"), &a.rightTab, "TOC", "Marks", "Notes", "Queue").
+		ui.Segmented(c.Key("right-tabs"), &a.rightTab, "TOC", "Marks", "Notes", "Queue", "Preview").
 			Label("Inspector Tabs").Grow(1)
 		if isMobile {
 			iconButton(c, "mob-right-close", closeIcon, "Close", pal, false, func() { a.mobileRight = false })
@@ -515,6 +595,8 @@ func (a *App) rightInspector(c *ui.Context, pal *palette, isMobile bool) {
 			a.inspectorNotes(c, pal)
 		case 3:
 			a.inspectorQueue(c, pal)
+		case 4:
+			a.inspectorPreview(c, pal)
 		}
 	})
 }
@@ -741,6 +823,9 @@ func (a *App) inspectorQueue(c *ui.Context, pal *palette) {
 }
 
 func (a *App) handleShortcuts(c *ui.Context) {
+	tab := a.expTab()
+	editingText := a.noteInputFocused || c.FocusTakesText() || (tab != nil && (tab.AddrEditing || tab.RenPath != "")) || a.exp.NewItemOpen
+
 	if c.Shortcut(ui.Cmd, 'k') {
 		a.paletteOpen = !a.paletteOpen
 	}
@@ -756,8 +841,57 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	if c.Shortcut(ui.Cmd|ui.Shift, '\\') {
 		a.toggleRightSidebar()
 	}
+	if c.Shortcut(ui.Cmd, 't') {
+		a.NewTab(homeOrRoot())
+	}
+	if c.Shortcut(ui.Cmd, 'w') && a.exp != nil {
+		a.CloseTab(a.exp.ActiveTab)
+	}
+	if c.Shortcut(ui.Cmd, ui.KeyTab) {
+		a.NextTab()
+	}
+	if c.Shortcut(ui.Alt, ui.KeyLeft) {
+		a.GoBack()
+	}
+	if c.Shortcut(ui.Alt, ui.KeyRight) {
+		a.GoForward()
+	}
+	if c.Shortcut(ui.Alt, ui.KeyUp) {
+		a.GoUp()
+	}
+	if c.Shortcut(0, ui.KeyF5) {
+		a.RefreshActiveTab()
+	}
+	if c.Shortcut(ui.Alt, 'p') {
+		a.TogglePreviewPane()
+	}
+	if c.Shortcut(ui.Alt, 'd') || c.Shortcut(ui.Cmd, 'l') {
+		if tab != nil {
+			tab.AddrEditing = true
+			tab.AddrBuf = tab.location().Dir
+			tab.AddrFocus = true
+		}
+	}
+	if c.Shortcut(ui.Cmd|ui.Shift, 'n') {
+		a.OpenNewItemDialog(true)
+	}
+
 	if c.Shortcut(0, ui.KeyEscape) {
-		if a.paletteOpen {
+		if a.exp != nil && a.exp.CtxOpen {
+			a.exp.CtxOpen = false
+		} else if a.exp != nil && a.exp.NewItemOpen {
+			a.exp.NewItemOpen = false
+		} else if a.exp != nil && a.exp.PropsOpen {
+			a.exp.PropsOpen = false
+		} else if a.exp != nil && a.exp.ConfirmDelOpen {
+			a.exp.ConfirmDelOpen = false
+		} else if a.exp != nil && a.exp.ConflictOpen {
+			a.ReplyConflict(explorer.ConflictAsk, true)
+		} else if tab != nil && tab.RenPath != "" {
+			a.CancelInlineRename(tab)
+		} else if tab != nil && tab.AddrEditing {
+			tab.AddrEditing = false
+		} else if a.paletteOpen {
 			a.paletteOpen = false
 		} else if a.settingsOpen {
 			a.settingsOpen = false
@@ -765,7 +899,77 @@ func (a *App) handleShortcuts(c *ui.Context) {
 			a.searchOpen = false
 		}
 	}
-	if !a.paletteOpen && !a.settingsOpen && !a.searchOpen && !a.noteInputFocused {
+
+	// File Explorer navigation & file-ops shortcuts when viewing a folder (and not typing text).
+	loc := TabLocation{}
+	if tab != nil {
+		loc = tab.location()
+	}
+	if !editingText && !a.paletteOpen && !a.settingsOpen && !a.searchOpen && a.activeType == "" && loc.Dir != "" && !loc.RecentMode {
+		if c.Shortcut(ui.Cmd, 'a') {
+			a.SelectAll(tab)
+		}
+		if c.Shortcut(ui.Cmd, 'c') {
+			a.CopySelection(false)
+		}
+		if c.Shortcut(ui.Cmd|ui.Shift, 'c') {
+			a.CopyAsPath()
+		}
+		if c.Shortcut(ui.Cmd, 'x') {
+			a.CopySelection(true)
+		}
+		if c.Shortcut(ui.Cmd, 'v') {
+			a.PasteIntoActiveDir()
+		}
+		if c.Shortcut(ui.Cmd, 'z') {
+			a.UndoLast()
+		}
+		if c.Shortcut(ui.Cmd, 'y') {
+			a.RedoLast()
+		}
+		if c.Shortcut(0, ui.KeyF2) {
+			if paths := a.SelectedPaths(tab); len(paths) == 1 {
+				a.StartInlineRename(tab, paths[0])
+			}
+		}
+		if c.Shortcut(0, ui.KeyDelete) {
+			a.DeleteSelection(false)
+		}
+		if c.Shortcut(ui.Shift, ui.KeyDelete) {
+			a.DeleteSelection(true)
+		}
+		if c.Shortcut(ui.Alt, ui.KeyEnter) {
+			a.OpenProperties(a.SelectedPaths(tab))
+		}
+		if c.Shortcut(0, ui.KeyEnter) {
+			if paths := a.SelectedPaths(tab); len(paths) == 1 {
+				for _, e := range tab.Entries {
+					if e.Path == paths[0] {
+						a.OpenEntry(e)
+						break
+					}
+				}
+			}
+		}
+		if c.Shortcut(0, ui.KeyDown) || c.Shortcut(0, ui.KeyUp) {
+			if len(tab.Entries) > 0 {
+				dir := 1
+				if c.Shortcut(0, ui.KeyUp) {
+					dir = -1
+				}
+				nextIdx := 0
+				for i, e := range tab.Entries {
+					if e.Path == tab.LastClicked {
+						nextIdx = min(max(i+dir, 0), len(tab.Entries)-1)
+						break
+					}
+				}
+				a.SelectEntry(tab, tab.Entries[nextIdx].Path, false, false)
+			}
+		}
+	}
+
+	if !editingText && !a.paletteOpen && !a.settingsOpen && !a.searchOpen && a.activeType != "" {
 		if c.Shortcut(0, ui.KeySpace) {
 			switch a.activeType {
 			case model.MediaVideo:
