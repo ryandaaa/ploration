@@ -932,7 +932,31 @@ func (a *App) explorerStatusBar(c *ui.Context, pal *palette, tab *ExplorerTab, c
 		if !compact {
 			ui.Text(c, string(tab.View)).FontSize(11).TextColor(pal.textFaint)
 		}
+		ui.Row(c).Gap(2).AlignItems(ui.Center).Children(func() {
+			if statusZoomBtn(c, "st-zout", "-", "Zoom Out (Ctrl+-)", pal) {
+				a.stepUIZoom(-0.10)
+			}
+			pct := int(a.effectiveUIZoom()*100 + 0.5)
+			if statusZoomBtn(c, "st-zrst", fmt.Sprintf("%d%%", pct), "Reset UI Zoom (Ctrl+0)", pal) {
+				a.setUIZoom(1.0)
+			}
+			if statusZoomBtn(c, "st-zin", "+", "Zoom In (Ctrl+=)", pal) {
+				a.stepUIZoom(0.10)
+			}
+		})
 	})
+}
+
+func statusZoomBtn(c *ui.Context, key, label, tooltip string, pal *palette) bool {
+	b := ui.ButtonBase(c.Key(key)).Height(22).MinWidth(22).Padding(0, 5).Radius(4).Center().
+		TextColor(pal.textMuted).Label(tooltip).Tooltip(tooltip)
+	if b.Hovered() {
+		b.Background(pal.rowHover).TextColor(pal.text)
+	}
+	b.Children(func() {
+		ui.Text(c, label).FontSize(11).FontWeight(500).FontFeatures("tnum").SingleLine()
+	})
+	return b.Clicked()
 }
 
 func (a *App) inspectorPreview(c *ui.Context, pal *palette) {

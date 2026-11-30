@@ -46,6 +46,18 @@ func (a *App) paletteOverlay(c *ui.Context, pal *palette) {
 		a.paletteOpen = false
 		a.settingsOpen = true
 	})
+	addIf("UI Zoom: 125% (HiDPI)", "Action · Scale entire interface to 125%", func() {
+		a.paletteOpen = false
+		a.setUIZoom(1.25)
+	})
+	addIf("UI Zoom: 150% (4K HiDPI)", "Action · Scale entire interface to 150%", func() {
+		a.paletteOpen = false
+		a.setUIZoom(1.50)
+	})
+	addIf("UI Zoom: Reset 100%", "Action · Reset interface scale to 100%", func() {
+		a.paletteOpen = false
+		a.setUIZoom(1.0)
+	})
 
 	for _, r := range a.recents {
 		rec := r
@@ -118,7 +130,16 @@ func (a *App) settingsOverlay(c *ui.Context, pal *palette) {
 		a.settingsOpen = false
 	}
 	backdropBox.Children(func() {
-		panel := ui.Column(c.Key("set-panel")).Width(500).MaxHeight(520).
+		winW, winH := c.Size()
+		panW := float32(500)
+		panH := float32(580)
+		if winW > 0 {
+			panW = min(max(winW-32, 280), 500)
+		}
+		if winH > 0 {
+			panH = min(max(winH-40, 260), 580)
+		}
+		panel := ui.Column(c.Key("set-panel")).Width(panW).MaxHeight(panH).
 			Background(pal.popover).Radius(12).Clip()
 		floating(panel, pal)
 		panel.Children(func() {
@@ -178,6 +199,45 @@ func (a *App) settingsOverlay(c *ui.Context, pal *palette) {
 								a.adjustFontSize(1)
 							}
 						})
+					})
+
+					ui.Column(c).Gap(8).Children(func() {
+						pct := int(a.effectiveUIZoom()*100 + 0.5)
+						ui.Textf(c, "Interface Scale (HiDPI UI Zoom): %d%%", pct).FontSize(12).FontWeight(600).TextColor(pal.textMuted)
+						ui.Row(c).Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
+							if actionButton(c, "set-zdec", "Zoom -", false, pal) {
+								a.stepUIZoom(-0.10)
+							}
+							if actionButton(c, "set-zinc", "Zoom +", false, pal) {
+								a.stepUIZoom(0.10)
+							}
+							if actionButton(c, "set-zrst", "Reset 100%", false, pal) {
+								a.setUIZoom(1.0)
+							}
+						})
+						ui.Row(c).Gap(6).Wrap().Children(func() {
+							for _, p := range []int{85, 100, 115, 125, 150, 175, 200} {
+								pv := p
+								if chipButton(c, fmt.Sprintf("zpre-%d", pv), fmt.Sprintf("%d%%", pv), pct == pv, pal) {
+									a.setUIZoom(float32(pv) / 100.0)
+								}
+							}
+						})
+						ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+							ui.Text(c, "Custom %:").FontSize(12).TextColor(pal.textMuted)
+							zin := ui.TextInputBase(c.Key("set-zcustom"), &a.zoomInput).Placeholder("75-250").
+								Width(80).Height(30).Padding(0, 8).Radius(6).FontSize(12.5).
+								Background(pal.controlHover).Border(1, pal.divider)
+							if zin.Submitted() {
+								a.applyCustomZoomInput()
+							}
+							if actionButton(c, "set-zapply", "Apply Zoom", true, pal) {
+								a.applyCustomZoomInput()
+							}
+						})
+						if a.zoomErr != "" {
+							ui.Text(c, a.zoomErr).FontSize(11.5).TextColor(pal.danger)
+						}
 					})
 				})
 			})

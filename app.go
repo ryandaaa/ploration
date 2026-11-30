@@ -53,7 +53,9 @@ type App struct {
 	paletteOpen bool
 	paletteQ    string
 	settingsOpen bool
-	aboutToQuit bool
+	zoomInput    string
+	zoomErr      string
+	aboutToQuit  bool
 
 	// Navigation / Library
 	recents     []model.RecentItem
@@ -141,6 +143,7 @@ func newApp(dbPath string) (*App, error) {
 	a := &App{
 		store:      st,
 		cfg:        cfg,
+		zoomInput:  fmt.Sprintf("%d", int(max(cfg.UIZoom, 0.75)*100+0.5)),
 		pdfZoom:    1.0,
 		pdfBmpPage: -1,
 		hlColor:    "yellow",
@@ -263,6 +266,41 @@ func (a *App) setAppearance(mode string) {
 		mygo.Theme.SetSource(mygo.ThemeSource(mode))
 	}
 	a.saveSettings()
+}
+
+func (a *App) effectiveUIZoom() float32 {
+	z := a.cfg.UIZoom
+	if z <= 0 {
+		return 1.0
+	}
+	return min(max(z, 0.75), 2.50)
+}
+
+func (a *App) setUIZoom(z float32) {
+	clamped := min(max(z, 0.75), 2.50)
+	// Snap cleanly to whole percentage points to avoid floating point noise in labels/JSON.
+	pct := int(clamped*100 + 0.5)
+	a.cfg.UIZoom = float32(pct) / 100.0
+	a.zoomInput = fmt.Sprintf("%d", pct)
+	a.zoomErr = ""
+	a.saveSettings()
+	a.toast(fmt.Sprintf("UI Zoom: %d%%", pct))
+}
+
+func (a *App) stepUIZoom(delta float32) {
+	a.setUIZoom(a.effectiveUIZoom() + delta)
+}
+
+func (a *App) applyCustomZoomInput() {
+	raw := strings.TrimSpace(strings.TrimSuffix(a.zoomInput, "%"))
+	var pct int
+	var tail string
+	n, err := fmt.Sscanf(raw, "%d%s", &pct, &tail)
+	if err != nil && n == 0 || n > 1 || pct < 75 || pct > 250 {
+		a.zoomErr = "Enter a whole number between 75 and 250."
+		return
+	}
+	a.setUIZoom(float32(pct) / 100.0)
 }
 
 func (a *App) setReaderTheme(rt model.ReaderTheme) {
@@ -946,6 +984,10 @@ func (a *App) appMenu() *mygo.Menu {
 	return mygo.NewMenu([]*mygo.MenuItem{
 		{Label: "File", Submenu: fileItems},
 		{Label: "View", Submenu: []*mygo.MenuItem{
+			{Label: "Zoom In", Accelerator: "CmdOrCtrl+=", Click: func(*mygo.MenuItem, *mygo.Window) { a.runOnUI(func() { a.stepUIZoom(0.10) }) }},
+			{Label: "Zoom Out", Accelerator: "CmdOrCtrl+-", Click: func(*mygo.MenuItem, *mygo.Window) { a.runOnUI(func() { a.stepUIZoom(-0.10) }) }},
+			{Label: "Reset UI Zoom", Accelerator: "CmdOrCtrl+0", Click: func(*mygo.MenuItem, *mygo.Window) { a.runOnUI(func() { a.setUIZoom(1.0) }) }},
+			mygo.Separator(),
 			{Label: "Toggle Left Sidebar", Accelerator: "CmdOrCtrl+\\", Click: func(*mygo.MenuItem, *mygo.Window) { a.runOnUI(a.toggleSidebar) }},
 			{Label: "Toggle Inspector", Accelerator: "CmdOrCtrl+Shift+\\", Click: func(*mygo.MenuItem, *mygo.Window) { a.runOnUI(a.toggleRightSidebar) }},
 			{Label: "Find in Document", Accelerator: "CmdOrCtrl+F", Click: func(*mygo.MenuItem, *mygo.Window) { a.runOnUI(func() { a.searchOpen = !a.searchOpen }) }},

@@ -414,3 +414,85 @@ func TestExplorerOperationsConflictsUndoZipPropertiesAndMobile(t *testing.T) {
 	}
 	saveShot(t, ttMob, "16_explorer_mobile")
 }
+
+func TestUIZoomCustomAndHiDPI(t *testing.T) {
+	workspace, _, _, _ := createExplorerFixture(t)
+	dbPath := filepath.Join(t.TempDir(), "zoom.db")
+	a, err := newApp(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.headlessAudio = true
+	a.OpenExplorerDir(workspace)
+
+	tt := ui.NewTester(a.view, 1920, 1080)
+	tt.Frame()
+	if !tt.HasText("100%") {
+		t.Fatalf("expected status bar zoom 100%%; texts=%q", tt.Texts())
+	}
+
+	// Keyboard shortcuts: Ctrl+= zoom in, Ctrl+- zoom out, Ctrl+0 reset
+	tt.Key(ui.Cmd, '=')
+	tt.Frame()
+	if !tt.HasText("110%") {
+		t.Fatalf("Ctrl+= did not zoom to 110%%; texts=%q", tt.Texts())
+	}
+	tt.Key(ui.Cmd, '-')
+	tt.Frame()
+	if !tt.HasText("100%") {
+		t.Fatalf("Ctrl+- did not zoom back to 100%%; texts=%q", tt.Texts())
+	}
+
+	// Open Settings -> pick 150% preset and capture HiDPI screenshot
+	if err := tt.Click("Themes & Settings"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("150%"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Frame() // second frame after SetZoom rebuild
+	if a.effectiveUIZoom() != 1.50 || !tt.HasText("150%") {
+		t.Fatalf("150%% preset failed: zoom=%v", a.effectiveUIZoom())
+	}
+	saveShot(t, tt, "17_explorer_hidpi_150")
+
+	// Sad path: invalid custom zoom preserves 1.50 and displays error
+	a.zoomInput = "abc"
+	if err := tt.Click("Apply Zoom"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("Enter a whole number between 75 and 250.") || a.effectiveUIZoom() != 1.50 {
+		t.Fatalf("invalid custom zoom was not rejected cleanly: zoom=%v err=%s", a.effectiveUIZoom(), a.zoomErr)
+	}
+	a.zoomInput = "400"
+	a.applyCustomZoomInput()
+	tt.Frame()
+	if a.zoomErr == "" || a.effectiveUIZoom() != 1.50 {
+		t.Fatalf("out-of-range zoom was not rejected")
+	}
+
+	// Happy path: custom zoom 135% persists across reopen
+	a.zoomInput = "135"
+	if err := tt.Click("Apply Zoom"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.zoomErr != "" || int(a.effectiveUIZoom()*100+0.5) != 135 {
+		t.Fatalf("custom zoom 135 failed: zoom=%v err=%s", a.effectiveUIZoom(), a.zoomErr)
+	}
+	a.Close()
+
+	a2, err := newApp(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a2.headlessAudio = true
+	defer a2.Close()
+	if int(a2.effectiveUIZoom()*100+0.5) != 135 {
+		t.Fatalf("UIZoom did not persist across restart: got %v", a2.effectiveUIZoom())
+	}
+}
+

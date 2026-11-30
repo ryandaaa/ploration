@@ -493,6 +493,13 @@ func (s *Store) LoadSettings() (model.AppSettings, error) {
 	if cfg.ExplorerView == "" {
 		cfg.ExplorerView = "details"
 	}
+	if cfg.UIZoom <= 0 {
+		cfg.UIZoom = 1.0
+	} else if cfg.UIZoom < 0.75 {
+		cfg.UIZoom = 0.75
+	} else if cfg.UIZoom > 2.5 {
+		cfg.UIZoom = 2.5
+	}
 	return cfg, nil
 }
 

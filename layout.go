@@ -32,6 +32,7 @@ func b2f(b bool) float32 {
 
 func (a *App) view(c *ui.Context) {
 	a.drainPendingUI()
+	c.SetZoom(a.effectiveUIZoom())
 	pal := backdrop(c, ui.Box(c).PassThrough())
 	c.SetTheme(borderless(c, pal))
 
@@ -835,6 +836,15 @@ func (a *App) handleShortcuts(c *ui.Context) {
 	tab := a.expTab()
 	editingText := a.noteInputFocused || c.FocusTakesText() || (tab != nil && (tab.AddrEditing || tab.RenPath != "")) || a.exp.NewItemOpen
 
+	if c.Shortcut(ui.Cmd, '=') || c.Shortcut(ui.Cmd|ui.Shift, '=') || c.Shortcut(ui.Cmd, '+') {
+		a.stepUIZoom(0.10)
+	}
+	if c.Shortcut(ui.Cmd, '-') {
+		a.stepUIZoom(-0.10)
+	}
+	if c.Shortcut(ui.Cmd, '0') {
+		a.setUIZoom(1.0)
+	}
 	if c.Shortcut(ui.Cmd, 'k') {
 		a.paletteOpen = !a.paletteOpen
 	}

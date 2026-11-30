@@ -395,6 +395,7 @@ type AppSettings struct {
 	ExplorerView   string      `json:"explorerView"` // "details", "list", "grid"
 	ShowPreview    bool        `json:"showPreview"`
 	ShowHidden     bool        `json:"showHidden"`
+	UIZoom         float32     `json:"uiZoom"`
 }
 
 func DefaultSettings() AppSettings {
@@ -410,5 +411,6 @@ func DefaultSettings() AppSettings {
 		Repeat:         RepeatOff,
 		ExplorerView:   "details",
 		ShowPreview:    true,
+		UIZoom:         1.0,
 	}
 }
