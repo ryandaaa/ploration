@@ -42,7 +42,7 @@ func (a *App) paletteOverlay(c *ui.Context, pal *palette) {
 			a.setAppearance("dark")
 		}
 	})
-	addIf("Settings & Themes", "Action · Pick Paper/Petal/Mist wash & reader style", func() {
+	addIf("Settings & Themes", "Action · Pick surface tint, light/dark mode & reader theme", func() {
 		a.paletteOpen = false
 		a.settingsOpen = true
 	})
@@ -145,7 +145,7 @@ func (a *App) settingsOverlay(c *ui.Context, pal *palette) {
 					})
 
 					ui.Column(c).Gap(6).Children(func() {
-						ui.Text(c, "Window Backdrop Wash (Kero Style)").FontSize(12).FontWeight(600).TextColor(pal.textMuted)
+						ui.Text(c, "Surface Tint (Flat Solid)").FontSize(12).FontWeight(600).TextColor(pal.textMuted)
 						ui.Row(c).Gap(6).Wrap().Children(func() {
 							for _, id := range washOrder {
 								w := washDefs[id]

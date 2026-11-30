@@ -201,7 +201,7 @@ func TestStoreSadPathsAndConcurrency(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg, err := st.LoadSettings()
-	if err != nil || cfg.Wash != "rex" {
+	if err != nil || cfg.Wash != model.DefaultSettings().Wash {
 		t.Fatalf("corrupt settings fallback = %+v, err=%v", cfg, err)
 	}
 

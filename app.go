@@ -514,7 +514,7 @@ func (a *App) OpenPath(path string) error {
 	a.refreshRecents()
 	a.mobileLeft = false
 	if a.win != nil {
-		a.win.SetTitle(a.activeTitle + " — WannaWave")
+		a.win.SetTitle(a.activeTitle + " - WannaWave")
 	}
 	return nil
 }

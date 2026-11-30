@@ -50,32 +50,32 @@ type palette struct {
 }
 
 var lightPalette = palette{
-	sidebar:       ui.Hex("#eceef4"),
-	text:          ui.Hex("#1d1d1f"),
-	textMuted:     ui.Hex("#6e6e78"),
-	textFaint:     ui.Hex("#9d9da8"),
-	rowHover:      ui.RGBA(0, 0, 0, 0.045),
+	sidebar:       ui.Hex("#eaecef"),
+	text:          ui.Hex("#1b1c20"),
+	textMuted:     ui.Hex("#525460"),
+	textFaint:     ui.Hex("#60626e"),
+	rowHover:      ui.RGBA(0, 0, 0, 0.05),
 	rowSelected:   ui.Hex("#ffffff"),
-	rowSelBorder:  ui.RGBA(0, 0, 0, 0.05),
+	rowSelBorder:  ui.RGBA(0, 0, 0, 0.09),
 	card:          ui.Hex("#ffffff"),
-	cardBorder:    ui.RGBA(0, 0, 0, 0.075),
-	cardShadow:    ui.RGBA(0, 0, 0, 0.07),
-	cardShadow2:   ui.RGBA(0, 0, 0, 0.035),
-	floatShadow:   ui.RGBA(20, 20, 40, 0.16),
+	cardBorder:    ui.RGBA(0, 0, 0, 0.09),
+	cardShadow:    ui.RGBA(0, 0, 0, 0.06),
+	cardShadow2:   ui.RGBA(0, 0, 0, 0.03),
+	floatShadow:   ui.RGBA(18, 20, 28, 0.16),
 	control:       ui.Hex("#ffffff"),
-	controlHover:  ui.Hex("#f5f5f8"),
+	controlHover:  ui.Hex("#f2f4f7"),
 	controlShadow: true,
-	divider:       ui.RGBA(0, 0, 0, 0.065),
-	chip:          ui.RGBA(0, 0, 0, 0.048),
-	accent:        ui.Hex("#3b6cf6"),
-	attention:     ui.Hex("#c27b0f"),
-	attnSoft:      ui.RGBA(232, 154, 40, 0.14),
-	danger:        ui.Hex("#d93a35"),
-	dangerSoft:    ui.RGBA(217, 58, 53, 0.12),
-	success:       ui.Hex("#1f8f4e"),
-	overlay:       ui.RGBA(10, 10, 30, 0.14),
+	divider:       ui.RGBA(0, 0, 0, 0.08),
+	chip:          ui.RGBA(0, 0, 0, 0.055),
+	accent:        ui.Hex("#2553d6"),
+	attention:     ui.Hex("#9e6105"),
+	attnSoft:      ui.RGBA(214, 134, 18, 0.14),
+	danger:        ui.Hex("#c62e2a"),
+	dangerSoft:    ui.RGBA(198, 46, 42, 0.12),
+	success:       ui.Hex("#167942"),
+	overlay:       ui.RGBA(12, 14, 22, 0.24),
 	popover:       ui.Hex("#ffffff"),
-	kbd:           ui.RGBA(0, 0, 0, 0.05),
+	kbd:           ui.RGBA(0, 0, 0, 0.065),
 	hlYellow:      ui.RGBA(253, 224, 71, 0.42),
 	hlMint:        ui.RGBA(110, 231, 183, 0.40),
 	hlRose:        ui.RGBA(253, 164, 175, 0.42),
@@ -84,33 +84,33 @@ var lightPalette = palette{
 
 var darkPalette = palette{
 	dark:         true,
-	sidebar:      ui.Hex("#141418"),
-	text:         ui.Hex("#ececf0"),
-	textMuted:    ui.Hex("#a5a5b0"),
-	textFaint:    ui.Hex("#7c7c88"),
-	rowHover:     ui.RGBA(255, 255, 255, 0.055),
-	rowSelected:  ui.RGBA(255, 255, 255, 0.10),
-	rowSelBorder: ui.RGBA(255, 255, 255, 0.06),
-	card:         ui.Hex("#202026"),
-	cardBorder:   ui.RGBA(255, 255, 255, 0.08),
+	sidebar:      ui.Hex("#131418"),
+	text:         ui.Hex("#eceef2"),
+	textMuted:    ui.Hex("#b0b3be"),
+	textFaint:    ui.Hex("#9396a4"),
+	rowHover:     ui.RGBA(255, 255, 255, 0.06),
+	rowSelected:  ui.RGBA(255, 255, 255, 0.11),
+	rowSelBorder: ui.RGBA(255, 255, 255, 0.09),
+	card:         ui.Hex("#1c1d22"),
+	cardBorder:   ui.RGBA(255, 255, 255, 0.10),
 	cardShadow:   ui.RGBA(0, 0, 0, 0.36),
-	cardShadow2:  ui.RGBA(0, 0, 0, 0.22),
-	floatShadow:  ui.RGBA(0, 0, 0, 0.50),
-	edge:         ui.RGBA(255, 255, 255, 0.08),
-	edgeHigh:     ui.RGBA(255, 255, 255, 0.12),
-	control:      ui.Hex("#36363e"),
-	controlHover: ui.Hex("#42424b"),
-	divider:      ui.RGBA(255, 255, 255, 0.075),
-	chip:         ui.RGBA(255, 255, 255, 0.075),
+	cardShadow2:  ui.RGBA(0, 0, 0, 0.20),
+	floatShadow:  ui.RGBA(0, 0, 0, 0.48),
+	edge:         ui.RGBA(255, 255, 255, 0.09),
+	edgeHigh:     ui.RGBA(255, 255, 255, 0.14),
+	control:      ui.Hex("#2b2d35"),
+	controlHover: ui.Hex("#363842"),
+	divider:      ui.RGBA(255, 255, 255, 0.09),
+	chip:         ui.RGBA(255, 255, 255, 0.085),
 	accent:       ui.Hex("#6b93ff"),
 	attention:    ui.Hex("#f0a33a"),
 	attnSoft:     ui.RGBA(240, 163, 58, 0.16),
-	danger:       ui.Hex("#ff6961"),
-	dangerSoft:   ui.RGBA(255, 105, 97, 0.16),
+	danger:       ui.Hex("#ff736b"),
+	dangerSoft:   ui.RGBA(255, 115, 107, 0.16),
 	success:      ui.Hex("#4fd17a"),
-	overlay:      ui.RGBA(0, 0, 0, 0.42),
-	popover:      ui.Hex("#24242b"),
-	kbd:          ui.RGBA(255, 255, 255, 0.07),
+	overlay:      ui.RGBA(0, 0, 0, 0.50),
+	popover:      ui.Hex("#22232a"),
+	kbd:          ui.RGBA(255, 255, 255, 0.09),
 	hlYellow:     ui.RGBA(250, 204, 21, 0.28),
 	hlMint:       ui.RGBA(52, 211, 153, 0.28),
 	hlRose:       ui.RGBA(251, 113, 133, 0.28),
@@ -118,90 +118,79 @@ var darkPalette = palette{
 }
 
 type washDef struct {
-	id                  string
-	name                string
-	light, dark         []string
-	lightGlow, darkGlow ui.Color
-	accentLight         ui.Color
-	accentDark          ui.Color
+	id          string
+	name        string
+	lightBg     ui.Color
+	darkBg      ui.Color
+	accentLight ui.Color
+	accentDark  ui.Color
 }
 
-var washOrder = []string{"rex", "paper", "mist", "meadow", "dusk", "tide", "apricot", "aurora", "dune", "plain"}
+var washOrder = []string{"paper", "plain", "mist", "meadow", "tide", "dune", "dusk", "apricot", "aurora", "rex"}
 
 var washDefs = map[string]washDef{
-	"rex": {
-		id: "rex", name: "Petal",
-		light: []string{"#ebe0f3", "#f3e7f1", "#f7eee4", "#f6efcf"}, lightGlow: ui.RGBA(247, 220, 241, 0.78),
-		dark: []string{"#240f1d", "#26111a", "#271610"}, darkGlow: ui.RGBA(142, 58, 110, 0.30),
-		accentLight: ui.Hex("#3b6cf6"), accentDark: ui.Hex("#8caeff"),
-	},
 	"paper": {
 		id: "paper", name: "Paper",
-		light: []string{"#f4f4f6", "#f6f6f7", "#f8f8f9"}, lightGlow: ui.RGBA(255, 255, 255, 0),
-		dark: []string{"#141416", "#151517", "#161618"}, darkGlow: ui.RGBA(90, 120, 200, 0.10),
-		accentLight: ui.Hex("#3b6cf6"), accentDark: ui.Hex("#6b93ff"),
-	},
-	"mist": {
-		id: "mist", name: "Mist",
-		light: []string{"#e3e9f4", "#ebeff6", "#f1f2f3", "#f2f1ec"}, lightGlow: ui.RGBA(210, 225, 248, 0.75),
-		dark: []string{"#0c1628", "#0d1827", "#111b23"}, darkGlow: ui.RGBA(46, 91, 166, 0.30),
-		accentLight: ui.Hex("#3165e8"), accentDark: ui.Hex("#6f9cff"),
-	},
-	"meadow": {
-		id: "meadow", name: "Meadow",
-		light: []string{"#e2eee5", "#ebf2e7", "#f3f2e2", "#f5f0d6"}, lightGlow: ui.RGBA(214, 240, 222, 0.75),
-		dark: []string{"#081c0d", "#101d0c", "#1b1c0b"}, darkGlow: ui.RGBA(6, 113, 50, 0.30),
-		accentLight: ui.Hex("#1e7e46"), accentDark: ui.Hex("#4fd17a"),
-	},
-	"dusk": {
-		id: "dusk", name: "Dusk",
-		light: []string{"#e4dbf3", "#efdeee", "#f6e3dc", "#f7e6cf"}, lightGlow: ui.RGBA(246, 206, 222, 0.80),
-		dark: []string{"#190f2e", "#260f24", "#2d140b"}, darkGlow: ui.RGBA(125, 65, 138, 0.30),
-		accentLight: ui.Hex("#8e44ad"), accentDark: ui.Hex("#cb8df0"),
-	},
-	"tide": {
-		id: "tide", name: "Tide",
-		light: []string{"#dbebef", "#e3eff1", "#ecf3f0", "#f2f2e8"}, lightGlow: ui.RGBA(194, 232, 238, 0.75),
-		dark: []string{"#001b22", "#001e1f", "#0b1e1b"}, darkGlow: ui.RGBA(0, 112, 128, 0.30),
-		accentLight: ui.Hex("#0d7c92"), accentDark: ui.Hex("#4cc9e0"),
-	},
-	"apricot": {
-		id: "apricot", name: "Apricot",
-		light: []string{"#f5e1d6", "#f8e7dc", "#f8eedf", "#f6f0da"}, lightGlow: ui.RGBA(252, 212, 194, 0.78),
-		dark: []string{"#2a1207", "#291507", "#25190a"}, darkGlow: ui.RGBA(151, 62, 22, 0.30),
-		accentLight: ui.Hex("#c45b25"), accentDark: ui.Hex("#f59660"),
-	},
-	"aurora": {
-		id: "aurora", name: "Aurora",
-		light: []string{"#dbefe8", "#e1ebf2", "#e8e4f4", "#f0e6f1"}, lightGlow: ui.RGBA(198, 238, 224, 0.75),
-		dark: []string{"#001f13", "#06192b", "#1e122a"}, darkGlow: ui.RGBA(0, 115, 75, 0.30),
-		accentLight: ui.Hex("#168065"), accentDark: ui.Hex("#4cd4b0"),
-	},
-	"dune": {
-		id: "dune", name: "Dune",
-		light: []string{"#ede4d8", "#f1e9de", "#f4eee4", "#f3efe8"}, lightGlow: ui.RGBA(242, 222, 194, 0.70),
-		dark: []string{"#22190b", "#211a0e", "#201b12"}, darkGlow: ui.RGBA(135, 79, 0, 0.30),
-		accentLight: ui.Hex("#9c6318"), accentDark: ui.Hex("#e0a756"),
+		lightBg: ui.Hex("#f2f3f5"), darkBg: ui.Hex("#141519"),
+		accentLight: ui.Hex("#2553d6"), accentDark: ui.Hex("#6b93ff"),
 	},
 	"plain": {
 		id: "plain", name: "Plain",
-		light: []string{"#eceef4", "#eceef4"}, lightGlow: ui.RGBA(0, 0, 0, 0),
-		dark: []string{"#141418", "#141418"}, darkGlow: ui.RGBA(0, 0, 0, 0),
-		accentLight: ui.Hex("#3b6cf6"), accentDark: ui.Hex("#6b93ff"),
+		lightBg: ui.Hex("#eaecef"), darkBg: ui.Hex("#131418"),
+		accentLight: ui.Hex("#2553d6"), accentDark: ui.Hex("#6b93ff"),
+	},
+	"mist": {
+		id: "mist", name: "Slate Mist",
+		lightBg: ui.Hex("#e7ecf3"), darkBg: ui.Hex("#111722"),
+		accentLight: ui.Hex("#224fc9"), accentDark: ui.Hex("#739bff"),
+	},
+	"meadow": {
+		id: "meadow", name: "Sage",
+		lightBg: ui.Hex("#e8efe9"), darkBg: ui.Hex("#101a13"),
+		accentLight: ui.Hex("#16733f"), accentDark: ui.Hex("#4fd17a"),
+	},
+	"tide": {
+		id: "tide", name: "Teal",
+		lightBg: ui.Hex("#e5eef0"), darkBg: ui.Hex("#0e191c"),
+		accentLight: ui.Hex("#0b6d82"), accentDark: ui.Hex("#4cc9e0"),
+	},
+	"dune": {
+		id: "dune", name: "Sand",
+		lightBg: ui.Hex("#efeae2"), darkBg: ui.Hex("#1b1711"),
+		accentLight: ui.Hex("#875312"), accentDark: ui.Hex("#e0a756"),
+	},
+	"dusk": {
+		id: "dusk", name: "Plum",
+		lightBg: ui.Hex("#ece8f1"), darkBg: ui.Hex("#171320"),
+		accentLight: ui.Hex("#6f3396"), accentDark: ui.Hex("#c48bf0"),
+	},
+	"apricot": {
+		id: "apricot", name: "Clay",
+		lightBg: ui.Hex("#f2eae5"), darkBg: ui.Hex("#1d1410"),
+		accentLight: ui.Hex("#ad4a1a"), accentDark: ui.Hex("#f59660"),
+	},
+	"aurora": {
+		id: "aurora", name: "Pine",
+		lightBg: ui.Hex("#e6efec"), darkBg: ui.Hex("#0f1a17"),
+		accentLight: ui.Hex("#116e57"), accentDark: ui.Hex("#4cd4b0"),
+	},
+	"rex": {
+		id: "rex", name: "Stone",
+		lightBg: ui.Hex("#ecebef"), darkBg: ui.Hex("#18161a"),
+		accentLight: ui.Hex("#2553d6"), accentDark: ui.Hex("#7ea0ff"),
 	},
 }
 
 type look struct {
-	pal        *palette
-	base, glow ui.LinearGradient
-	plain      bool
+	pal *palette
+	bg  ui.Color
 }
 
 var currentWash atomic.Pointer[string]
 
 func setActiveWash(wash string) {
 	if _, ok := washDefs[wash]; !ok {
-		wash = "rex"
+		wash = "paper"
 	}
 	w := wash
 	currentWash.Store(&w)
@@ -209,54 +198,42 @@ func setActiveWash(wash string) {
 
 func activeLook(c *ui.Context) *look {
 	dark := c.Theme().Dark
-	wKey := "rex"
+	wKey := "paper"
 	if p := currentWash.Load(); p != nil {
 		wKey = *p
 	}
 	w, ok := washDefs[wKey]
 	if !ok {
-		w = washDefs["rex"]
+		w = washDefs["paper"]
 	}
-	hexes, glow := w.light, w.lightGlow
+	bg := w.lightBg
 	pal := lightPalette
+	pal.sidebar = bg
 	pal.accent = w.accentLight
 	if dark {
-		hexes, glow = w.dark, w.darkGlow
+		bg = w.darkBg
 		pal = darkPalette
+		pal.sidebar = bg
 		pal.accent = w.accentDark
 	}
-	stops := make([]ui.GradientStop, len(hexes))
-	for i, h := range hexes {
-		stops[i] = ui.GradientStop{Color: ui.Hex(h), At: float32(i) / float32(max(len(hexes)-1, 1))}
-	}
-	return &look{
-		pal:   &pal,
-		base:  ui.LinearGradient{Angle: 180, Oklab: true, Stops: stops},
-		glow:  ui.LinearGradient{Angle: 225, Oklab: true, Stops: []ui.GradientStop{{Color: glow, At: 0}, {Color: glow.Alpha(0), At: 0.55}}},
-		plain: w.id == "plain",
-	}
+	return &look{pal: &pal, bg: bg}
 }
 
-func backdrop(c *ui.Context, row ui.Element) *palette {
+func backdrop(c *ui.Context, _ ui.Element) *palette {
 	l := activeLook(c)
-	if l.plain {
-		c.Root().Background(l.pal.sidebar)
-		return l.pal
-	}
-	c.Root().LinearGradient(l.base)
-	row.LinearGradient(l.glow)
+	c.Root().Background(l.bg)
 	return l.pal
 }
 
 func readerSurfaceColors(rt model.ReaderTheme, pal *palette) (bg, fg, muted ui.Color) {
 	switch rt {
 	case model.ReaderSepia:
-		return ui.Hex("#f7efe1"), ui.Hex("#3a2c1c"), ui.Hex("#7a6852")
+		return ui.Hex("#f7efe1"), ui.Hex("#3a2c1c"), ui.Hex("#6b5944")
 	case model.ReaderDark:
-		return ui.Hex("#1c1c21"), ui.Hex("#e7e7ec"), ui.Hex("#9c9ca8")
+		return ui.Hex("#1c1d22"), ui.Hex("#eceef2"), ui.Hex("#b0b3be")
 	case model.ReaderLight:
-		return ui.Hex("#ffffff"), ui.Hex("#18181b"), ui.Hex("#6b6b76")
-	default: // ReaderPaper follows active card surface
+		return ui.Hex("#ffffff"), ui.Hex("#1b1c20"), ui.Hex("#525460")
+	default:
 		if pal.dark {
 			return pal.card, pal.text, pal.textMuted
 		}

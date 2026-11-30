@@ -379,7 +379,7 @@ const (
 )
 
 type AppSettings struct {
-	Wash           string      `json:"wash"`       // "rex", "paper", "mist", "meadow", "dusk", "tide", "apricot", "aurora", "dune", "plain"
+	Wash           string      `json:"wash"`       // "paper", "plain", "mist", "meadow", "tide", "dune", "dusk", "apricot", "aurora", "rex"
 	Appearance     string      `json:"appearance"` // "system", "light", "dark"
 	ReaderTheme    ReaderTheme `json:"readerTheme"`
 	ReaderFontSize float32     `json:"readerFontSize"`
@@ -392,18 +392,23 @@ type AppSettings struct {
 	Shuffle        bool        `json:"shuffle"`
 	Repeat         RepeatMode  `json:"repeat"`
 	LastFolder     string      `json:"lastFolder"`
+	ExplorerView   string      `json:"explorerView"` // "details", "list", "grid"
+	ShowPreview    bool        `json:"showPreview"`
+	ShowHidden     bool        `json:"showHidden"`
 }
 
 func DefaultSettings() AppSettings {
 	return AppSettings{
-		Wash:           "rex",
+		Wash:           "paper",
 		Appearance:     "light",
 		ReaderTheme:    ReaderPaper,
 		ReaderFontSize: 16,
 		SidebarWidth:   250,
-		RightWidth:     280,
+		RightWidth:     290,
 		MusicVolume:    0.85,
 		PlaybackSpeed:  1.0,
 		Repeat:         RepeatOff,
+		ExplorerView:   "details",
+		ShowPreview:    true,
 	}
 }

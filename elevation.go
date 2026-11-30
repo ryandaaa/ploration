@@ -33,9 +33,7 @@ func floating(e ui.Element, pal *palette) ui.Element {
 }
 
 func litEdge(e ui.Element, pal *palette) ui.Element {
-	return e.Border(1, pal.text.Alpha(0.12)).BorderLinearGradient(ui.LinearGradient{
-		Angle: 180, From: pal.text.Alpha(0.18), To: pal.text.Alpha(0.06),
-	})
+	return e.Border(1, pal.cardBorder)
 }
 
 func darkShadow(e ui.Element) ui.Element {
