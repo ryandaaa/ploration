@@ -167,12 +167,22 @@ func (a *App) settingsOverlay(c *ui.Context, pal *palette) {
 
 					ui.Column(c).Gap(6).Children(func() {
 						ui.Text(c, "Surface Tint (Flat Solid)").FontSize(12).FontWeight(600).TextColor(pal.textMuted)
-						ui.Row(c).Gap(6).Wrap().Children(func() {
-							for _, id := range washOrder {
-								w := washDefs[id]
-								if chipButton(c, "wash-"+w.id, w.name, a.cfg.Wash == w.id, pal) {
-									a.setWash(w.id)
-								}
+						washSel := a.cfg.Wash
+						if _, ok := washDefs[washSel]; !ok {
+							washSel = "paper"
+						}
+						opts := make([]selectOption[string], 0, len(washOrder))
+						for _, id := range washOrder {
+							w := washDefs[id]
+							dot := w.accentLight
+							if pal.dark {
+								dot = w.accentDark
+							}
+							opts = append(opts, selectOption[string]{Value: w.id, Label: w.name, Dot: dot})
+						}
+						ui.Row(c).Children(func() {
+							if flatSelect(c, "wash-select", &washSel, opts, pal, true) {
+								a.setWash(washSel)
 							}
 						})
 					})

@@ -194,6 +194,10 @@ func TestAppHomeSettingsAndPalette(t *testing.T) {
 	if !tt.HasText("Appearance & Reader Settings") {
 		t.Fatal("settings overlay did not open")
 	}
+	if err := tt.Click("Paper"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	if err := tt.Click("Pine"); err != nil {
 		t.Fatal(err)
 	}

@@ -21,9 +21,15 @@ func entryIconAndColor(e explorer.Entry, pal *palette) (*ui.SVG, ui.Color) {
 		return mediaIcon(e.MediaType), mediaAccent(e.MediaType, pal)
 	}
 	if e.IsImage {
+		if pal.mono {
+			return imageIcon, pal.textMuted
+		}
 		return imageIcon, pal.success
 	}
 	if e.IsArchive {
+		if pal.mono {
+			return zipIcon, pal.textMuted
+		}
 		return zipIcon, pal.attention
 	}
 	return fileIcon, pal.textMuted
@@ -654,7 +660,7 @@ func (a *App) explorerDetailsRows(c *ui.Context, pal *palette, tab *ExplorerTab,
 					box := ui.Box(c).Size(18, 18).Radius(4).Center()
 					if sel {
 						box.Background(pal.accent)
-						box.Children(func() { ui.Icon(c, checkIcon).Size(12, 12).TextColor(ui.Hex("#ffffff")) })
+						box.Children(func() { ui.Icon(c, checkIcon).Size(12, 12).TextColor(onAccent(pal)) })
 					} else {
 						box.Border(1.5, pal.textMuted)
 					}

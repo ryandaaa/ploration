@@ -81,13 +81,17 @@ func actionButton(c *ui.Context, key, label string, primary bool, pal *palette) 
 	b := ui.ButtonBase(c.Key(key)).Height(30).Padding(0, 12).Gap(6).Radius(8).AlignItems(ui.Center).Label(label)
 	bg, fg := pal.control, pal.text
 	if primary {
-		bg, fg = pal.accent, ui.Hex("#ffffff")
+		bg, fg = pal.accent, onAccent(pal)
 	}
 	switch {
 	case b.Pressed():
 		bg = bg.Mix(ui.Hex("#000000"), 0.08)
 	case b.Hovered() && primary:
-		bg = bg.Mix(ui.Hex("#ffffff"), 0.08)
+		if pal.mono && pal.dark {
+			bg = bg.Mix(ui.Hex("#000000"), 0.08)
+		} else {
+			bg = bg.Mix(ui.Hex("#ffffff"), 0.08)
+		}
 	case b.Hovered():
 		bg = pal.controlHover
 	}
@@ -111,4 +115,67 @@ func chipButton(c *ui.Context, key, label string, selected bool, pal *palette) b
 		ui.Text(c, label).FontSize(11.5).FontWeight(500).SingleLine()
 	})
 	return b.Clicked()
+}
+
+type selectOption[T comparable] struct {
+	Value T
+	Label string
+	Dot   ui.Color
+}
+
+func flatSelect[T comparable](c *ui.Context, key string, selected *T, opts []selectOption[T], pal *palette, fullWidth bool) bool {
+	if len(opts) == 0 {
+		return false
+	}
+	cur := opts[0]
+	for _, opt := range opts {
+		if opt.Value == *selected {
+			cur = opt
+			break
+		}
+	}
+	sel := ui.SelectBase(c.Key(key), selected)
+	trig := sel.Trigger.Height(30).Padding(0, 10).Gap(7).Radius(7).AlignItems(ui.Center).Label(cur.Label)
+	if fullWidth {
+		trig.Grow(1).MinWidth(0)
+	}
+	bg := pal.controlHover
+	if trig.Hovered() {
+		bg = pal.controlHover.Mix(pal.text, 0.05)
+	}
+	trig.Background(bg)
+	trig.Children(func() {
+		if cur.Dot.A > 0 {
+			ui.Box(c).Size(8, 8).Radius(4).Background(cur.Dot).Shrink(0)
+		}
+		lbl := ui.Text(c, cur.Label).FontSize(12).FontWeight(500).TextColor(pal.text).SingleLine()
+		if fullWidth {
+			lbl.Grow(1).MinWidth(0).Ellipsis("...")
+		}
+		ui.Icon(c, sortDescIcon).Size(11, 11).TextColor(pal.textMuted).Shrink(0)
+	})
+	sel.Popup(func(panel ui.Element) {
+		panel.MinWidth(164).MaxHeight(280).Padding(4).Radius(9).Background(pal.popover)
+		floating(panel, pal)
+		for _, o := range opts {
+			opt := o
+			active := opt.Value == *selected
+			item := sel.Item(opt.Value).Height(30).Padding(0, 10).Gap(8).Radius(6).AlignItems(ui.Center)
+			if active {
+				item.Background(pal.accent.Alpha(0.14))
+			} else if item.Hovered() || item.Highlighted() {
+				item.Background(pal.rowHover)
+			}
+			item.Children(func() {
+				if opt.Dot.A > 0 {
+					ui.Box(c).Size(8, 8).Radius(4).Background(opt.Dot).Shrink(0)
+				}
+				ui.Text(c, opt.Label).FontSize(12.5).FontWeight(500).TextColor(pal.text).Grow(1).MinWidth(0).SingleLine()
+				if active {
+					ui.Icon(c, checkIcon).Size(12, 12).TextColor(pal.accent).Shrink(0)
+				}
+			})
+		}
+	})
+	return sel.Trigger.Changed()
 }

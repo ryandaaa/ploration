@@ -293,23 +293,17 @@ func (a *App) sidebarContent(c *ui.Context, pal *palette, bar ui.TitleBar, isMob
 				ui.Textf(c, "%d", len(a.recents)).FontSize(10.5).TextColor(pal.textFaint)
 			}
 		})
-		ui.Row(c).Padding(0, 4, 6, 4).Gap(4).Wrap().Children(func() {
-			filters := []struct {
-				label string
-				mt    model.MediaType
-			}{
-				{"All", ""},
-				{"Video", model.MediaVideo},
-				{"Music", model.MediaMusic},
-				{"PDF", model.MediaPDF},
-				{"MD", model.MediaMarkdown},
-				{"EPUB", model.MediaEPUB},
+		ui.Row(c).Padding(0, 4, 6, 4).Children(func() {
+			opts := []selectOption[model.MediaType]{
+				{Value: "", Label: "All Media"},
+				{Value: model.MediaVideo, Label: "Video"},
+				{Value: model.MediaMusic, Label: "Music"},
+				{Value: model.MediaPDF, Label: "PDF"},
+				{Value: model.MediaMarkdown, Label: "Markdown"},
+				{Value: model.MediaEPUB, Label: "EPUB"},
 			}
-			for _, f := range filters {
-				if chipButton(c, "flt-"+f.label, f.label, a.filterType == f.mt, pal) {
-					a.filterType = f.mt
-					a.refreshRecents()
-				}
+			if flatSelect(c, "flt-select", &a.filterType, opts, pal, true) {
+				a.refreshRecents()
 			}
 		})
 		if len(a.recents) == 0 {
@@ -568,21 +562,61 @@ func (a *App) searchBar(c *ui.Context, pal *palette) {
 	})
 }
 
+type rightTabDef struct {
+	label string
+	idx   int
+}
+
+func (a *App) contextualRightTabs() []rightTabDef {
+	tab := a.expTab()
+	loc := TabLocation{}
+	if tab != nil {
+		loc = tab.location()
+	}
+	inMedia := a.activePath != "" && a.loadErr == "" &&
+		(loc.MediaPath != "" || (!loc.RecentMode && loc.Dir == "" && a.activeType != model.MediaUnknown))
+	hasQueue := len(a.audio.State().Queue) > 0
+	var tabs []rightTabDef
+	if !inMedia {
+		tabs = append(tabs, rightTabDef{"Preview", 4})
+		if hasQueue {
+			tabs = append(tabs, rightTabDef{"Queue", 3})
+		}
+		return tabs
+	}
+	switch a.activeType {
+	case model.MediaPDF, model.MediaEPUB, model.MediaMarkdown:
+		tabs = append(tabs, rightTabDef{"TOC", 0}, rightTabDef{"Marks", 1}, rightTabDef{"Notes", 2})
+	case model.MediaMusic:
+		tabs = append(tabs, rightTabDef{"Queue", 3}, rightTabDef{"Marks", 1}, rightTabDef{"Notes", 2})
+	case model.MediaVideo:
+		tabs = append(tabs, rightTabDef{"Marks", 1}, rightTabDef{"Notes", 2})
+	default:
+		tabs = append(tabs, rightTabDef{"Preview", 4})
+	}
+	if a.activeType != model.MediaMusic && hasQueue {
+		tabs = append(tabs, rightTabDef{"Queue", 3})
+	}
+	return tabs
+}
+
 func (a *App) rightInspector(c *ui.Context, pal *palette, isMobile bool) {
+	tabs := a.contextualRightTabs()
+	valid := false
+	for _, tb := range tabs {
+		if tb.idx == a.rightTab {
+			valid = true
+			break
+		}
+	}
+	if !valid && len(tabs) > 0 {
+		a.rightTab = tabs[0].idx
+	}
+
 	ui.Row(c).Height(topBarH).Shrink(0).Padding(0, 8).AlignItems(ui.Center).Gap(4).
 		BorderWidth(0, 0, 1, 0).BorderColor(pal.divider).DragWindow().Children(func() {
 		ui.ScrollHorizontal(c.Key("rtab-scroll")).Grow(1).MinWidth(0).Scrollbars(false).Children(func() {
 			ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-				tabs := []struct {
-					label string
-					idx   int
-				}{
-					{"Preview", 4},
-					{"TOC", 0},
-					{"Marks", 1},
-					{"Notes", 2},
-					{"Queue", 3},
-				}
 				for _, tb := range tabs {
 					if chipButton(c, fmt.Sprintf("rtab-%d", tb.idx), tb.label, a.rightTab == tb.idx, pal) {
 						a.rightTab = tb.idx

@@ -7,6 +7,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -589,3 +590,81 @@ func TestExplorerHoverNoBorder(t *testing.T) {
 		}
 	}
 }
+
+func TestMonochromeDropdownAndContextualInspector(t *testing.T) {
+	workspace, _, _, _ := createExplorerFixture(t)
+	a := testAppInstance(t)
+	a.OpenExplorerDir(workspace)
+
+	tt := ui.NewTester(a.view, 1220, 780)
+	tt.Frame()
+
+	// Contextual right panel in Explorer mode: only Preview shown (no TOC/Marks/Notes/Queue when queue is empty).
+	if !tt.HasText("Preview") {
+		t.Fatalf("expected Preview in Explorer right panel; texts=%q", tt.Texts())
+	}
+	for _, hidden := range []string{"TOC", "Marks", "Notes", "Queue"} {
+		if tt.HasText(hidden) {
+			t.Fatalf("did not expect %q in Explorer contextual right panel; texts=%q", hidden, tt.Texts())
+		}
+	}
+
+	// Sidebar Recent Media dropdown should start with "All Media" and allow choosing "Markdown".
+	if !tt.HasText("All Media") {
+		t.Fatalf("expected All Media dropdown in sidebar; texts=%q", tt.Texts())
+	}
+	if err := tt.Click("All Media"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("Markdown"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.filterType != "markdown" {
+		t.Fatalf("expected filterType=markdown after dropdown pick, got %q", a.filterType)
+	}
+
+	// Open Settings and choose Monochrome via Surface Tint dropdown, then switch to Dark mode.
+	if err := tt.Click("Themes & Settings"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("Paper"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("Monochrome"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.cfg.Wash != "mono" {
+		t.Fatalf("expected wash=mono, got %q", a.cfg.Wash)
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	tt.SetDark(true)
+	a.setAppearance("dark")
+	tt.Frame()
+	saveShot(t, tt, "20_explorer_monochrome_dark")
+
+	// Open notes.md -> right panel should switch contextually to TOC / Marks / Notes (and hide Preview).
+	if err := a.OpenPath(filepath.Join(workspace, "notes.md")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("TOC") || !tt.HasText("Marks") || !tt.HasText("Notes") {
+		t.Fatalf("expected TOC/Marks/Notes in Markdown reader mode; texts=%q", tt.Texts())
+	}
+	if slices.Contains(tt.Texts(), "Preview") || slices.Contains(tt.Texts(), "Queue") {
+		t.Fatalf("did not expect Preview/Queue tabs in Markdown reader mode; texts=%q", tt.Texts())
+	}
+
+	// Navigate Back to Explorer -> right panel must return contextually to Preview.
+	a.GoBack()
+	tt.Frame()
+	if !tt.HasText("Preview") || tt.HasText("TOC") {
+		t.Fatalf("expected right panel to return to Preview on Back; texts=%q", tt.Texts())
+	}
+}
+

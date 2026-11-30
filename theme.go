@@ -10,6 +10,7 @@ import (
 
 type palette struct {
 	dark bool
+	mono bool
 
 	sidebar      ui.Color
 	text         ui.Color
@@ -126,9 +127,14 @@ type washDef struct {
 	accentDark  ui.Color
 }
 
-var washOrder = []string{"paper", "plain", "mist", "meadow", "tide", "dune", "dusk", "apricot", "aurora", "rex"}
+var washOrder = []string{"mono", "paper", "plain", "mist", "meadow", "tide", "dune", "dusk", "apricot", "aurora", "rex"}
 
 var washDefs = map[string]washDef{
+	"mono": {
+		id: "mono", name: "Monochrome",
+		lightBg: ui.Hex("#efefef"), darkBg: ui.Hex("#121214"),
+		accentLight: ui.Hex("#1b1c20"), accentDark: ui.Hex("#e4e6eb"),
+	},
 	"paper": {
 		id: "paper", name: "Paper",
 		lightBg: ui.Hex("#f2f3f5"), darkBg: ui.Hex("#141519"),
@@ -208,15 +214,24 @@ func activeLook(c *ui.Context) *look {
 	}
 	bg := w.lightBg
 	pal := lightPalette
+	pal.mono = w.id == "mono"
 	pal.sidebar = bg
 	pal.accent = w.accentLight
 	if dark {
 		bg = w.darkBg
 		pal = darkPalette
+		pal.mono = w.id == "mono"
 		pal.sidebar = bg
 		pal.accent = w.accentDark
 	}
 	return &look{pal: &pal, bg: bg}
+}
+
+func onAccent(pal *palette) ui.Color {
+	if pal.mono && pal.dark {
+		return ui.Hex("#141519")
+	}
+	return ui.Hex("#ffffff")
 }
 
 func backdrop(c *ui.Context, _ ui.Element) *palette {
@@ -255,6 +270,9 @@ func highlightColorFor(name string, pal *palette) ui.Color {
 }
 
 func mediaAccent(mt model.MediaType, pal *palette) ui.Color {
+	if pal != nil && pal.mono {
+		return pal.textMuted
+	}
 	switch mt {
 	case model.MediaVideo:
 		return ui.Hex("#7c5cff")
