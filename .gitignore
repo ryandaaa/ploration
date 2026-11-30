@@ -1,0 +1,9 @@
+.mygo/
+build/
+dist/
+*.db
+*.db-wal
+*.db-shm
+.DS_Store
+/wannawave
+resources/linux-*/libpdfium.so

@@ -1,0 +1,24 @@
+{
+  "name": "WannaWave",
+  "identifier": "dev.wannawave.app",
+  "version": "0.1.0",
+  "out": "build",
+  "fileAssociations": [
+    { "ext": ["mp4", "mkv", "webm", "mov", "avi", "m4v"], "name": "Video File", "role": "Viewer" },
+    { "ext": ["mp3", "flac", "ogg", "wav", "m4a", "aac"], "name": "Audio File", "role": "Viewer" },
+    { "ext": ["pdf"], "name": "PDF Document", "role": "Viewer" },
+    { "ext": ["md", "markdown"], "name": "Markdown Document", "role": "Viewer" },
+    { "ext": ["epub"], "name": "EPUB Book", "role": "Viewer" }
+  ],
+  "linux": {
+    "comment": "Native File Explorer, Video, Music, PDF, Markdown, and EPUB Workspace",
+    "categories": ["Utility", "FileManager", "AudioVideo", "Office"],
+    "webview": false,
+    "command": "wannawave",
+    "depends": {
+      "deb": ["libmpv2 | libmpv1", "xdg-utils"],
+      "rpm": ["mpv-libs", "xdg-utils"],
+      "arch": ["mpv", "xdg-utils"]
+    }
+  }
+}
