@@ -1,8 +1,6 @@
 package main
 
 import (
-	"time"
-
 	"github.com/egoist/mygo/ui"
 )
 
@@ -95,7 +93,7 @@ func actionButton(c *ui.Context, key, label string, primary bool, pal *palette) 
 	case b.Hovered():
 		bg = pal.controlHover
 	}
-	face(b, pal, b.AnimateColor("bg", bg, ui.Animation{Duration: 90 * time.Millisecond})).TextColor(fg)
+	face(b, pal, bg).TextColor(fg)
 	b.Children(func() {
 		ui.Text(c, label).FontSize(12.5).FontWeight(500).SingleLine()
 	})

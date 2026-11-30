@@ -439,12 +439,13 @@ func (a *App) epubView(c *ui.Context, pal *palette) {
 		ui.Row(c).Height(38).Shrink(0).Padding(0, 12).Gap(6).AlignItems(ui.Center).
 			BorderWidth(0, 0, 1, 0).BorderColor(pal.divider).Children(func() {
 			iconButton(c, "epub-prev", chevronLeftIcon, "Previous Chapter", pal, false, func() { a.setEPUBChapter(a.epubChapter - 1) })
-			ui.Textf(c, "Chapter %d / %d", a.epubChapter+1, len(a.epubBook.Chapters)).FontSize(12).TextColor(muted).FontFeatures("tnum")
+			ui.Textf(c, "Ch %d / %d", a.epubChapter+1, len(a.epubBook.Chapters)).FontSize(12).TextColor(muted).FontFeatures("tnum").SingleLine()
 			iconButton(c, "epub-next", chevronRightIcon, "Next Chapter", pal, false, func() { a.setEPUBChapter(a.epubChapter + 1) })
 			if ch.Title != "" {
-				ui.Text(c, "· "+ch.Title).FontSize(12).TextColor(fg).SingleLine().Ellipsis("…").Shrink(1)
+				ui.Text(c, "· "+ch.Title).FontSize(12).TextColor(fg).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 			}
 			ui.Spacer(c)
+			winW, _ := c.Size()
 			if a.epubSelLen > 0 {
 				for _, col := range []string{"yellow", "mint", "rose", "sky"} {
 					cn := col
@@ -455,8 +456,8 @@ func (a *App) epubView(c *ui.Context, pal *palette) {
 				if actionButton(c, "ep-save-hl", "Highlight", true, pal) {
 					a.saveSelectionHighlight("")
 				}
-			} else {
-				ui.Text(c, "Click paragraph to highlight").FontSize(11).TextColor(muted)
+			} else if winW >= mobileBreakpoint {
+				ui.Text(c, "Click paragraph to highlight").FontSize(11).TextColor(muted).SingleLine()
 			}
 		})
 

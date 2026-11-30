@@ -498,8 +498,8 @@ func (a *App) searchBar(c *ui.Context, pal *palette) {
 
 func (a *App) rightInspector(c *ui.Context, pal *palette, isMobile bool) {
 	ui.Row(c).Height(topBarH).Shrink(0).Padding(0, 10).AlignItems(ui.Center).Gap(6).DragWindow().Children(func() {
-		ui.Segmented(c.Key("right-tabs"), &a.rightTab, "Outline", "Marks", "Notes", "Queue").
-			Label("Inspector Tabs").Grow(1).FillEqually()
+		ui.Segmented(c.Key("right-tabs"), &a.rightTab, "TOC", "Marks", "Notes", "Queue").
+			Label("Inspector Tabs").Grow(1)
 		if isMobile {
 			iconButton(c, "mob-right-close", closeIcon, "Close", pal, false, func() { a.mobileRight = false })
 		}

@@ -4,10 +4,10 @@
   "version": "0.1.0",
   "out": "build",
   "fileAssociations": [
-    { "extensions": ["mp4", "mkv", "webm", "mov", "avi", "m4v"], "name": "Video File" },
-    { "extensions": ["mp3", "flac", "ogg", "wav", "m4a", "aac"], "name": "Audio File" },
-    { "extensions": ["pdf"], "name": "PDF Document" },
-    { "extensions": ["md", "markdown"], "name": "Markdown Document" },
-    { "extensions": ["epub"], "name": "EPUB Book" }
+    { "ext": ["mp4", "mkv", "webm", "mov", "avi", "m4v"], "name": "Video File", "role": "Viewer" },
+    { "ext": ["mp3", "flac", "ogg", "wav", "m4a", "aac"], "name": "Audio File", "role": "Viewer" },
+    { "ext": ["pdf"], "name": "PDF Document", "role": "Viewer" },
+    { "ext": ["md", "markdown"], "name": "Markdown Document", "role": "Viewer" },
+    { "ext": ["epub"], "name": "EPUB Book", "role": "Viewer" }
   ]
 }

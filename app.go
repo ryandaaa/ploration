@@ -28,7 +28,7 @@ const (
 	defaultSidebarW = 248
 	minSidebarW     = 190
 	maxSidebarW     = 360
-	defaultRightW   = 284
+	defaultRightW   = 296
 	minRightW       = 220
 	maxRightW       = 400
 	mobileBreakpoint = 720
