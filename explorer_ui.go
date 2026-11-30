@@ -520,6 +520,7 @@ func (a *App) explorerFileCanvas(c *ui.Context, pal *palette, tab *ExplorerTab, 
 			}
 		}
 
+		a.exp.DragSeenFrame = false
 		sc.Children(func() {
 			switch tab.View {
 			case explorer.ViewList:
@@ -540,6 +541,10 @@ func (a *App) explorerFileCanvas(c *ui.Context, pal *palette, tab *ExplorerTab, 
 				a.openContextMenuAt(c, blank, "")
 			}
 		})
+		if !a.exp.DragSeenFrame && len(a.exp.DragPaths) > 0 {
+			a.exp.DragPaths = nil
+			a.exp.DragHoverDir = ""
+		}
 
 		if a.exp.MarqueeActive && marqueeRect.W > 3 && marqueeRect.H > 3 {
 			for _, ent := range tab.Entries {
@@ -822,6 +827,7 @@ func (a *App) wireEntryInteraction(c *ui.Context, tab *ExplorerTab, e explorer.E
 	}
 	if !isMobile {
 		if dx, dy, dragging := el.Dragged(); dragging {
+			a.exp.DragSeenFrame = true
 			if len(a.exp.DragPaths) == 0 && (dx != 0 || dy != 0) {
 				if !tab.Selected[e.Path] {
 					a.SelectEntry(tab, e.Path, false, false)
@@ -830,6 +836,7 @@ func (a *App) wireEntryInteraction(c *ui.Context, tab *ExplorerTab, e explorer.E
 			}
 			a.exp.DragHoverDir = ""
 		} else if _, _, ended := el.DragEnded(); ended && len(a.exp.DragPaths) > 0 {
+			a.exp.DragSeenFrame = true
 			srcs := append([]string(nil), a.exp.DragPaths...)
 			dst := a.exp.DragHoverDir
 			a.exp.DragPaths = nil

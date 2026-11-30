@@ -529,4 +529,63 @@ func TestExplorerContextMenuAtCursor(t *testing.T) {
 	}
 }
 
+func TestExplorerHoverNoBorder(t *testing.T) {
+	workspace, _, _, _ := createExplorerFixture(t)
+	a := testAppInstance(t)
+	setActiveWash("apricot")
+	defer setActiveWash("paper")
+	a.OpenExplorerDir(workspace)
 
+	tt := ui.NewTester(a.view, 1220, 780)
+	tt.SetDark(true)
+	a.setAppearance("dark")
+	tt.Frame()
+
+	// Hover active tab ("Workspace") and verify no accent border pixels appear on its right half.
+	tabRect, ok := tt.Find("Workspace")
+	if !ok {
+		t.Fatal("Workspace tab not found")
+	}
+	tt.Move(tabRect.X+tabRect.W*0.5, tabRect.Y+tabRect.H*0.5)
+	tt.Frame()
+
+	// Hover "Docs" row, also simulate pressing+dragging "plain.txt" then releasing so DragPaths must clear.
+	plainRect, ok := tt.Find("plain.txt")
+	if !ok {
+		t.Fatal("plain.txt not found")
+	}
+	tt.Press(plainRect.X+10, plainRect.Y+plainRect.H*0.5)
+	tt.Move(plainRect.X+25, plainRect.Y+plainRect.H*0.5)
+	tt.Frame()
+	tt.Release(plainRect.X+25, plainRect.Y+plainRect.H*0.5)
+	tt.Frame()
+	if len(a.exp.DragPaths) != 0 {
+		t.Fatalf("expected DragPaths cleared after release, got %v", a.exp.DragPaths)
+	}
+
+	docsRect, ok := tt.Find("Docs")
+	if !ok {
+		t.Fatal("Docs row not found")
+	}
+	hoverX := docsRect.X + docsRect.W + 80
+	hoverY := docsRect.Y + docsRect.H*0.5
+	tt.Move(hoverX, hoverY)
+	tt.Frame()
+	saveShot(t, tt, "19_explorer_hover_apricot_dark")
+
+	img := tt.Image()
+	b := img.Bounds()
+	// Check right of the folder icon/text label along the hovered row edges for any #f59660 accent border.
+	xStart := int(hoverX)
+	xEnd := min(b.Max.X-10, xStart+120)
+	yTop := max(b.Min.Y, int(docsRect.Y)-10)
+	yBot := min(b.Max.Y-1, int(docsRect.Y+docsRect.H)+10)
+	for y := yTop; y <= yBot; y++ {
+		for x := xStart; x <= xEnd; x++ {
+			c := img.RGBAAt(x, y)
+			if c.R > 190 && c.G > 110 && c.B < 130 && int(c.R)-int(c.B) > 80 {
+				t.Fatalf("unexpected orange accent border pixel at (%d,%d): %+v", x, y, c)
+			}
+		}
+	}
+}

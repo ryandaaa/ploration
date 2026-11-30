@@ -127,6 +127,7 @@ type ExplorerState struct {
 	DragPaths      []string
 	DragHoverDir   string
 	DragPendingDst string
+	DragSeenFrame  bool
 
 	MultiSelectMobile bool
 }

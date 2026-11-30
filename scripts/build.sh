@@ -52,13 +52,21 @@ for tgt in "${TARGETS[@]}"; do
   esac
 done
 
-if [ "$RUN_TESTS" = "1" ]; then
+if [ "${RUN_TESTS}" = "1" ]; then
   echo "Running go vet and race tests..."
   go vet ./...
   go test -race -count=1 -timeout 120s ./...
 fi
 
-echo "Building WannaWave for platforms: ${PLATFORMS}"
+if [ -n "${PKG_VERSION:-}" ]; then
+  MYGO_JSON_BAK="$(mktemp)"
+  cp mygo.json "$MYGO_JSON_BAK"
+  trap 'cp "$MYGO_JSON_BAK" mygo.json && rm -f "$MYGO_JSON_BAK"' EXIT
+  python3 -c 'import json, sys; p="mygo.json"; d=json.load(open(p)); d["version"]=sys.argv[1]; json.dump(d, open(p,"w"), indent=2); open(p,"a").write("\n")' "$PKG_VERSION"
+  echo "Building WannaWave version ${PKG_VERSION} for platforms: ${PLATFORMS}"
+else
+  echo "Building WannaWave for platforms: ${PLATFORMS}"
+fi
 go tool mygo build -platform "$PLATFORMS" "$@"
 
 verify_deb() {

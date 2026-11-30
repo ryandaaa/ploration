@@ -63,7 +63,10 @@ jobs:
         env:
           RUN_TESTS: "1"
           PLATFORMS: "linux/amd64,linux/arm64"
+          PKG_VERSION: "${{ github.ref_type == 'tag' && github.ref_name || format('0.1.{0}', github.run_number) }}"
         run: |
+          PKG_VERSION="${PKG_VERSION#v}"
+          export PKG_VERSION
           chmod +x scripts/build.sh
           ./scripts/build.sh
 
