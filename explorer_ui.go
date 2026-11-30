@@ -239,94 +239,119 @@ func (a *App) explorerNavBar(c *ui.Context, pal *palette, tab *ExplorerTab, comp
 			a.RefreshActiveTab()
 		}
 
-		// Address / Breadcrumb Bar
-		addrBox := ui.Row(c.Key("addr-bar")).Grow(1).MinWidth(0).Height(btnSz + 2).Padding(0, 8).Gap(2).Radius(8).
-			Background(pal.controlHover).Border(1, pal.divider).AlignItems(ui.Center)
-		if tab.AddrEditing {
-			addrBox.Children(func() {
-				in := ui.TextInputBase(c.Key("addr-input"), &tab.AddrBuf).
-					Placeholder("Type a folder path...").Grow(1).MinWidth(0).FontSize(12.5)
-				if tab.AddrFocus {
-					in.AutoFocus()
-					tab.AddrFocus = false
-				}
-				if in.Submitted() {
-					target := strings.TrimSpace(tab.AddrBuf)
-					tab.AddrEditing = false
-					if target != "" {
-						a.OpenExplorerDir(target)
+		// Unified Address / Search Pill
+		searchW := float32(204)
+		if compact {
+			searchW = 104
+		}
+		ui.Row(c.Key("nav-pill")).Grow(1).MinWidth(0).Height(btnSz + 2).Radius(8).
+			Background(pal.card).Border(1, pal.divider).AlignItems(ui.Center).Children(func() {
+			addrBox := ui.Row(c.Key("addr-bar")).Grow(1).MinWidth(0).Height(btnSz).Padding(0, 4, 0, 8).Gap(2).AlignItems(ui.Center)
+			if tab.AddrEditing {
+				addrBox.Children(func() {
+					in := ui.TextInputBase(c.Key("addr-input"), &tab.AddrBuf).
+						Placeholder("Type a folder path...").Grow(1).MinWidth(0).FontSize(12.5)
+					if tab.AddrFocus {
+						in.AutoFocus()
+						tab.AddrFocus = false
 					}
-				}
-				if iconBtnTiny(c, "addr-cancel", closeIcon, "Cancel editing path", pal) {
-					tab.AddrEditing = false
-					tab.AddrBuf = loc.Dir
-				}
-			})
-		} else {
-			addrBox.Children(func() {
-				if compact && len(explorer.Breadcrumbs(loc.Dir)) > 0 {
+					if in.Submitted() {
+						target := strings.TrimSpace(tab.AddrBuf)
+						tab.AddrEditing = false
+						if target != "" {
+							a.OpenExplorerDir(target)
+						}
+					}
+					if iconBtnTiny(c, "addr-cancel", closeIcon, "Cancel editing path", pal) {
+						tab.AddrEditing = false
+						tab.AddrBuf = loc.Dir
+					}
+				})
+			} else {
+				addrBox.Children(func() {
 					crumbs := explorer.Breadcrumbs(loc.Dir)
-					curSeg := crumbs[len(crumbs)-1]
-					ui.Text(c, curSeg.Label).FontSize(12).FontWeight(600).TextColor(pal.text).SingleLine().Ellipsis("...").Grow(1).MinWidth(0)
-				} else {
-					ui.ScrollHorizontal(c.Key("crumb-scroll")).Grow(1).MinWidth(0).Scrollbars(false).Children(func() {
-						ui.Row(c).Gap(2).AlignItems(ui.Center).Children(func() {
-							crumbs := explorer.Breadcrumbs(loc.Dir)
-							for i, seg := range crumbs {
-								s := seg
-								if i > 0 {
-									ui.Icon(c, chevronRightIcon).Size(10, 10).TextColor(pal.textFaint).Shrink(0)
+					if compact && len(crumbs) > 0 {
+						curSeg := crumbs[len(crumbs)-1]
+						ui.Text(c, curSeg.Label).FontSize(12).FontWeight(600).TextColor(pal.text).SingleLine().Ellipsis("...").Grow(1).MinWidth(0)
+					} else {
+						ui.ScrollHorizontal(c.Key("crumb-scroll")).Grow(1).MinWidth(0).Scrollbars(false).Children(func() {
+							ui.Row(c).Gap(1).AlignItems(ui.Center).Children(func() {
+								for i, seg := range crumbs {
+									s := seg
+									b := ui.ButtonBase(c.Key(fmt.Sprintf("crumb-%d-%s", i, s.Path))).Height(btnSz - 4).Padding(0, 6).Radius(5).
+										Center().TextColor(pal.text).Label("Open " + s.Label)
+									if b.Hovered() {
+										b.Background(pal.rowHover)
+									}
+									if dropped := b.DroppedFiles(); len(dropped) > 0 {
+										a.defer_(func() { a.RunCopyOrMove(dropped, s.Path, false, nil) })
+									}
+									a.checkInternalDropTarget(b, s.Path, pal)
+									b.Children(func() {
+										ui.Text(c, s.Label).FontSize(12).FontWeight(500).SingleLine()
+									})
+									if b.Clicked() {
+										a.defer_(func() { a.OpenExplorerDir(s.Path) })
+									}
+
+									chevActive := a.exp.ChevOpen && a.exp.ChevDir == s.Path
+									cb := ui.ButtonBase(c.Key(fmt.Sprintf("crumb-chev-%d", i))).Size(18, btnSz-4).Radius(4).Center().
+										TextColor(pal.textFaint).Label("Subfolders of " + s.Label)
+									if chevActive {
+										cb.Background(pal.accent.Alpha(0.14)).TextColor(pal.accent)
+									} else if cb.Hovered() {
+										cb.Background(pal.rowHover).TextColor(pal.text)
+									}
+									cb.Children(func() {
+										ico := chevronRightIcon
+										if chevActive {
+											ico = sortDescIcon
+										}
+										ui.Icon(c, ico).Size(10, 10)
+									})
+									if cb.Clicked() {
+										bnd := cb.Bounds()
+										dirPath := s.Path
+										a.defer_(func() { a.OpenBreadcrumbChevron(dirPath, bnd.X, bnd.Y+bnd.H+4) })
+									}
 								}
-								b := ui.ButtonBase(c.Key(fmt.Sprintf("crumb-%d-%s", i, s.Path))).Height(btnSz - 4).Padding(0, 6).Radius(5).
-									Center().TextColor(pal.text).Label("Open " + s.Label)
-								if b.Hovered() {
-									b.Background(pal.rowHover)
-								}
-								if dropped := b.DroppedFiles(); len(dropped) > 0 {
-									a.defer_(func() { a.RunCopyOrMove(dropped, s.Path, false, nil) })
-								}
-								a.checkInternalDropTarget(b, s.Path, pal)
-								b.Children(func() {
-									ui.Text(c, s.Label).FontSize(12).FontWeight(500).SingleLine()
-								})
-								if b.Clicked() {
-									a.defer_(func() { a.OpenExplorerDir(s.Path) })
-								}
-							}
+							})
 						})
-					})
-				}
-				if iconBtnTiny(c, "addr-edit-btn", renameIcon, "Edit path (Ctrl+L)", pal) {
+					}
+					if iconBtnTiny(c, "addr-edit-btn", renameIcon, "Edit path (Ctrl+L)", pal) {
+						tab.AddrEditing = true
+						tab.AddrBuf = loc.Dir
+						tab.AddrFocus = true
+					}
+				})
+				if addrBox.Clicked() {
 					tab.AddrEditing = true
 					tab.AddrBuf = loc.Dir
 					tab.AddrFocus = true
 				}
-			})
-		}
+			}
 
-		// Folder Search Box
-		searchW := float32(210)
-		if compact {
-			searchW = 104
-		}
-		ui.Row(c.Key("exp-search-box")).Width(searchW).Shrink(0).Height(btnSz + 2).Padding(0, 8).Gap(6).Radius(8).
-			Background(pal.controlHover).Border(1, pal.divider).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, searchIcon).Size(13, 13).TextColor(pal.textMuted).Shrink(0)
-			ph := "Search folder"
-			if compact {
-				ph = "Search"
-			}
-			sin := ui.TextInputBase(c.Key("exp-search-in"), &tab.SearchQ).Placeholder(ph).Grow(1).MinWidth(0).FontSize(12)
-			if sin.Changed() || sin.Submitted() {
-				q := tab.SearchQ
-				a.runTabSearch(tab, q)
-			}
-			if tab.SearchQ != "" {
-				if iconBtnTiny(c, "exp-search-clr", closeIcon, "Clear search", pal) {
-					tab.SearchQ = ""
-					a.runTabSearch(tab, "")
+			ui.Box(c).Width(1).Height(18).Background(pal.divider).Shrink(0)
+
+			// Integrated Folder Search inside the same pill
+			ui.Row(c.Key("exp-search-box")).Width(searchW).Shrink(0).Height(btnSz).Padding(0, 8).Gap(6).AlignItems(ui.Center).Children(func() {
+				ui.Icon(c, searchIcon).Size(13, 13).TextColor(pal.textMuted).Shrink(0)
+				ph := "Search folder"
+				if compact {
+					ph = "Search"
 				}
-			}
+				sin := ui.TextInputBase(c.Key("exp-search-in"), &tab.SearchQ).Placeholder(ph).Grow(1).MinWidth(0).FontSize(12)
+				if sin.Changed() || sin.Submitted() {
+					q := tab.SearchQ
+					a.runTabSearch(tab, q)
+				}
+				if tab.SearchQ != "" {
+					if iconBtnTiny(c, "exp-search-clr", closeIcon, "Clear search", pal) {
+						tab.SearchQ = ""
+						a.runTabSearch(tab, "")
+					}
+				}
+			})
 		})
 	})
 }

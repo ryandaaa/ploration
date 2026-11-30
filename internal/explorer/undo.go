@@ -119,7 +119,17 @@ func applyUndo(act UndoAction) error {
 		if err := os.MkdirAll(filepath.Dir(act.Src), 0o755); err != nil {
 			return err
 		}
-		return movePath(context.Background(), act.Dst, act.Src, act.IsDir)
+		if err := movePath(context.Background(), act.Dst, act.Src, act.IsDir); err != nil {
+			return err
+		}
+		if act.Kind == UndoTrash {
+			filesDir := filepath.Dir(act.Dst)
+			if filepath.Base(filesDir) == "files" {
+				infoPath := filepath.Join(filepath.Dir(filesDir), "info", filepath.Base(act.Dst)+".trashinfo")
+				_ = os.Remove(infoPath)
+			}
+		}
+		return nil
 	}
 	return nil
 }

@@ -79,6 +79,8 @@ func mediaIcon(mt model.MediaType) *ui.SVG {
 		return markdownIcon
 	case model.MediaEPUB:
 		return bookIcon
+	case model.MediaImage:
+		return imageIcon
 	default:
 		return fileIcon
 	}

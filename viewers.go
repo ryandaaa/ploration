@@ -19,7 +19,7 @@ func (a *App) homeView(c *ui.Context, pal *palette) {
 		ui.Column(c).MaxWidth(760).Margin(0, ui.Auto).Gap(20).Children(func() {
 			ui.Column(c).Padding(22).Gap(10).Radius(12).Background(pal.chip).Children(func() {
 				ui.Text(c, "All-in-One Lightweight Media & Reader").FontSize(22).FontWeight(700).TextColor(pal.text)
-				ui.Text(c, "Open Video (MP4/MKV), Music (MP3/FLAC/OGG/WAV/M4A), PDF, Markdown, or EPUB. Drop any file here or pick one below.").
+				ui.Text(c, "Open Video (MP4/MKV), Music (MP3/FLAC/OGG/WAV/M4A), Image (PNG/JPG/WebP/GIF), PDF, Markdown, or EPUB. Drop any file here or pick one below.").
 					FontSize(13).TextColor(pal.textMuted)
 				ui.Row(c).Gap(8).Padding(6, 0, 0, 0).Wrap().Children(func() {
 					if actionButton(c, "home-open-file", "Open File…", true, pal) {
@@ -595,3 +595,60 @@ func (a *App) renderEPUBImage(c *ui.Context, chIdx int, b epub.Block, muted ui.C
 func overlaps(aStart, aEnd, bStart, bEnd int) bool {
 	return aStart < bEnd && bStart < aEnd
 }
+
+func (a *App) imageView(c *ui.Context, pal *palette) {
+	if a.imgBmp == nil {
+		return
+	}
+	ui.Column(c).Fill().Children(func() {
+		ui.Row(c).Height(headerH).Shrink(0).Padding(0, 12).Gap(6).AlignItems(ui.Center).
+			BorderWidth(0, 0, 1, 0).BorderColor(pal.divider).Children(func() {
+			if len(a.imgSiblings) > 1 {
+				iconButton(c, "img-prev", chevronLeftIcon, "Previous Image", pal, false, func() {
+					a.defer_(func() { a.stepActiveImage(-1) })
+				})
+				ui.Textf(c, "%d / %d", a.imgIdx+1, len(a.imgSiblings)).FontSize(12).TextColor(pal.textMuted).FontFeatures("tnum").SingleLine()
+				iconButton(c, "img-next", chevronRightIcon, "Next Image", pal, false, func() {
+					a.defer_(func() { a.stepActiveImage(1) })
+				})
+			}
+			ui.Textf(c, "%dx%d · %s", a.imgW, a.imgH, a.imgFormat).FontSize(12).TextColor(pal.textMuted).FontFeatures("tnum").SingleLine()
+			ui.Spacer(c)
+			iconButton(c, "img-zout", zoomOutIcon, "Zoom Out", pal, false, func() {
+				a.imgFit = false
+				a.imgZoom = max(a.imgZoom-0.25, 0.25)
+			})
+			fitLbl := "Fit"
+			if !a.imgFit {
+				fitLbl = fmt.Sprintf("%d%%", int(a.imgZoom*100+0.5))
+			}
+			if chipButton(c, "img-fit", fitLbl, a.imgFit, pal) {
+				a.imgFit = !a.imgFit
+				if !a.imgFit {
+					a.imgZoom = 1.0
+				}
+			}
+			iconButton(c, "img-zin", zoomInIcon, "Zoom In", pal, false, func() {
+				a.imgFit = false
+				a.imgZoom = min(a.imgZoom+0.25, 4.0)
+			})
+			iconButton(c, "img-rot", refreshIcon, "Rotate 90°", pal, false, a.rotateActiveImage)
+			iconButton(c, "img-insp", sidebarRightIcon, "Toggle Inspector", pal, !a.cfg.RightHidden, a.toggleRightSidebar)
+		})
+
+		if a.imgFit {
+			ui.Box(c).Grow(1).MinHeight(0).Padding(18).Center().Background(pal.sidebar).Children(func() {
+				ui.Image(c, a.imgBmp).Fill().Fit(ui.Contain).Radius(6)
+			})
+		} else {
+			dispW := max(float32(a.imgW)*float32(a.imgZoom), 32)
+			dispH := max(float32(a.imgH)*float32(a.imgZoom), 32)
+			ui.Scroll(c.Key("img-scroll")).TrackScroll(&a.imgScroll).Grow(1).MinHeight(0).Padding(18).Background(pal.sidebar).Children(func() {
+				ui.Box(c).Center().Children(func() {
+					ui.Image(c, a.imgBmp).Size(dispW, dispH).Fit(ui.Contain).Radius(6)
+				})
+			})
+		}
+	})
+}
+

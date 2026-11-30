@@ -1,8 +1,17 @@
 package main
 
 import (
+	"time"
+
 	"github.com/egoist/mygo/ui"
 )
+
+var popupMotion = ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.CubicBezier(0.22, 1, 0.36, 1)}
+
+func animatePopup(panel ui.Element, t float32, yShift float32) {
+	sc := 0.96 + 0.04*t
+	panel.Scale(sc, sc).Translate(0, yShift*(1-t)).Opacity(0.08 + 0.92*t)
+}
 
 func raised(e ui.Element, pal *palette) ui.Element {
 	if pal.dark {
@@ -123,6 +132,11 @@ type selectOption[T comparable] struct {
 	Dot   ui.Color
 }
 
+type selectAnim struct {
+	showing bool
+	closing bool
+}
+
 func flatSelect[T comparable](c *ui.Context, key string, selected *T, opts []selectOption[T], pal *palette, fullWidth bool) bool {
 	if len(opts) == 0 {
 		return false
@@ -134,7 +148,11 @@ func flatSelect[T comparable](c *ui.Context, key string, selected *T, opts []sel
 			break
 		}
 	}
-	sel := ui.SelectBase(c.Key(key), selected)
+	saPtr := ui.Local(c.Root(), "sel-"+key, func() *selectAnim { return &selectAnim{} })
+	sa := *saPtr
+	wasOpen := sa.showing && !sa.closing
+
+	sel := ui.SelectBaseOpen(c.Key(key), selected, &sa.showing)
 	trig := sel.Trigger.Height(30).Padding(0, 10).Gap(7).Radius(7).AlignItems(ui.Center).Label(cur.Label)
 	if fullWidth {
 		trig.Grow(1).MinWidth(0)
@@ -154,28 +172,50 @@ func flatSelect[T comparable](c *ui.Context, key string, selected *T, opts []sel
 		}
 		ui.Icon(c, sortDescIcon).Size(11, 11).TextColor(pal.textMuted).Shrink(0)
 	})
-	sel.Popup(func(panel ui.Element) {
-		panel.MinWidth(164).MaxHeight(280).Padding(4).Radius(9).Background(pal.popover)
-		floating(panel, pal)
-		for _, o := range opts {
-			opt := o
-			active := opt.Value == *selected
-			item := sel.Item(opt.Value).Height(30).Padding(0, 10).Gap(8).Radius(6).AlignItems(ui.Center)
-			if active {
-				item.Background(pal.accent.Alpha(0.14))
-			} else if item.Hovered() || item.Highlighted() {
-				item.Background(pal.rowHover)
-			}
-			item.Children(func() {
-				if opt.Dot.A > 0 {
-					ui.Box(c).Size(8, 8).Radius(4).Background(opt.Dot).Shrink(0)
-				}
-				ui.Text(c, opt.Label).FontSize(12.5).FontWeight(500).TextColor(pal.text).Grow(1).MinWidth(0).SingleLine()
-				if active {
-					ui.Icon(c, checkIcon).Size(12, 12).TextColor(pal.accent).Shrink(0)
-				}
-			})
+
+	wantOpen := sa.showing && !sa.closing
+	t := c.Root().AnimateTo("sel-anim-"+key, b2f(wantOpen), popupMotion)
+	if sa.closing {
+		if t <= 0.02 || c.Instant() {
+			sa.closing = false
+			sa.showing = false
+		} else {
+			sa.showing = true
 		}
+	} else if wasOpen && !sa.showing && !c.Instant() {
+		sa.closing = true
+		sa.showing = true
+		t = c.Root().AnimateTo("sel-anim-"+key, 0, popupMotion)
+	}
+
+	sel.Popup(func(panel ui.Element) {
+		panel.MinWidth(164).MaxHeight(228).Padding(4).Radius(9).Background(pal.popover).Clip()
+		floating(panel, pal)
+		animatePopup(panel, t, -4)
+		if sa.closing {
+			panel.PassThrough()
+		}
+		ui.Scroll(c.Key(key + "-scroll")).MaxHeight(220).Children(func() {
+			for _, o := range opts {
+				opt := o
+				active := opt.Value == *selected
+				item := sel.Item(opt.Value).Height(30).Padding(0, 10).Gap(8).Radius(6).AlignItems(ui.Center)
+				if active {
+					item.Background(pal.accent.Alpha(0.14))
+				} else if item.Hovered() || item.Highlighted() {
+					item.Background(pal.rowHover)
+				}
+				item.Children(func() {
+					if opt.Dot.A > 0 {
+						ui.Box(c).Size(8, 8).Radius(4).Background(opt.Dot).Shrink(0)
+					}
+					ui.Text(c, opt.Label).FontSize(12.5).FontWeight(500).TextColor(pal.text).Grow(1).MinWidth(0).SingleLine()
+					if active {
+						ui.Icon(c, checkIcon).Size(12, 12).TextColor(pal.accent).Shrink(0)
+					}
+				})
+			}
+		})
 	})
 	return sel.Trigger.Changed()
 }

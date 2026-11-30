@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"image"
+	"image/draw"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -101,6 +102,19 @@ type App struct {
 	epubSelStart  int
 	epubSelLen    int
 	epubSelQuote  string
+
+	// Image viewer state
+	imgRaw      image.Image
+	imgBmp      *ui.Bitmap
+	imgW        int
+	imgH        int
+	imgFormat   string
+	imgZoom     float64
+	imgFit      bool
+	imgRot      int
+	imgScroll   ui.ScrollState
+	imgSiblings []string
+	imgIdx      int
 
 	// Power Reader state (active file)
 	toc           []model.TOCItem
@@ -344,6 +358,14 @@ func (a *App) closeActiveMedia() {
 	a.epubBook = nil
 	a.epubImages = map[string]*ui.Bitmap{}
 	a.epubSelStart, a.epubSelLen, a.epubSelQuote = 0, 0, ""
+
+	a.imgRaw = nil
+	a.imgBmp = nil
+	a.imgW, a.imgH = 0, 0
+	a.imgFormat = ""
+	a.imgRot = 0
+	a.imgSiblings = nil
+	a.imgIdx = 0
 
 	a.toc = nil
 	a.searchMatches = nil
@@ -591,18 +613,131 @@ func (a *App) openMediaFile(path string) error {
 			Chapter:    a.epubChapter,
 			TotalPages: len(book.Chapters),
 		})
+
+	case model.MediaImage:
+		if err := a.loadActiveImage(abs); err != nil {
+			a.loadErr = err.Error()
+			a.toast(err.Error())
+			return err
+		}
+		_ = a.store.UpsertRecent(model.RecentItem{
+			Path:      abs,
+			Title:     a.activeTitle,
+			MediaType: model.MediaImage,
+		})
 	}
 
 	a.loadAnnotations(abs)
 	a.refreshRecents()
 	a.mobileLeft = false
-	if a.rightTab == 4 {
+	if mt != model.MediaImage && a.rightTab == 4 {
 		a.rightTab = 0
 	}
 	if a.win != nil {
-		a.win.SetTitle(a.activeTitle + " - WannaWave")
+		a.win.SetTitle(a.activeTitle + " - Ploration")
 	}
 	return nil
+}
+
+func (a *App) loadActiveImage(abs string) error {
+	f, err := os.Open(abs)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	img, format, err := image.Decode(f)
+	if err != nil {
+		return err
+	}
+	a.imgRaw = img
+	a.imgFormat = strings.ToUpper(format)
+	b := img.Bounds()
+	a.imgW = b.Dx()
+	a.imgH = b.Dy()
+	a.imgZoom = 1.0
+	a.imgFit = true
+	a.imgRot = 0
+	a.imgScroll = ui.ScrollState{}
+	a.rebuildImageBitmap()
+
+	dir := filepath.Dir(abs)
+	var sibs []string
+	if ents, err := os.ReadDir(dir); err == nil {
+		for _, de := range ents {
+			if de.IsDir() {
+				continue
+			}
+			p := filepath.Join(dir, de.Name())
+			if model.MediaTypeForExt(p) == model.MediaImage {
+				sibs = append(sibs, p)
+			}
+		}
+	}
+	slices.SortFunc(sibs, func(x, y string) int {
+		return strings.Compare(strings.ToLower(filepath.Base(x)), strings.ToLower(filepath.Base(y)))
+	})
+	a.imgSiblings = sibs
+	a.imgIdx = max(0, slices.Index(sibs, abs))
+	return nil
+}
+
+func (a *App) rebuildImageBitmap() {
+	if a.imgRaw == nil {
+		a.imgBmp = nil
+		return
+	}
+	rgba := imageToRGBA(a.imgRaw)
+	for r := 0; r < (a.imgRot%360)/90; r++ {
+		rgba = rotateRGBA90(rgba)
+	}
+	a.imgW = rgba.Bounds().Dx()
+	a.imgH = rgba.Bounds().Dy()
+	if a.imgBmp == nil {
+		a.imgBmp = ui.NewBitmap(rgba)
+	} else {
+		a.imgBmp.Update(rgba)
+	}
+}
+
+func (a *App) rotateActiveImage() {
+	if a.imgRaw == nil {
+		return
+	}
+	a.imgRot = (a.imgRot + 90) % 360
+	a.rebuildImageBitmap()
+}
+
+func (a *App) stepActiveImage(delta int) {
+	if len(a.imgSiblings) <= 1 {
+		return
+	}
+	idx := (a.imgIdx + delta + len(a.imgSiblings)) % len(a.imgSiblings)
+	_ = a.OpenPath(a.imgSiblings[idx])
+}
+
+func imageToRGBA(src image.Image) *image.RGBA {
+	if rgba, ok := src.(*image.RGBA); ok {
+		return rgba
+	}
+	b := src.Bounds()
+	dst := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
+	draw.Draw(dst, dst.Bounds(), src, b.Min, draw.Src)
+	return dst
+}
+
+func rotateRGBA90(src *image.RGBA) *image.RGBA {
+	w, h := src.Bounds().Dx(), src.Bounds().Dy()
+	dst := image.NewRGBA(image.Rect(0, 0, h, w))
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			offS := y*src.Stride + x*4
+			nx := h - 1 - y
+			ny := x
+			offD := ny*dst.Stride + nx*4
+			copy(dst.Pix[offD:offD+4], src.Pix[offS:offS+4])
+		}
+	}
+	return dst
 }
 
 func (a *App) openFolder(dir string) {

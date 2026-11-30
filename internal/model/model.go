@@ -5,11 +5,19 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
+
+	_ "golang.org/x/image/bmp"
+	_ "golang.org/x/image/tiff"
+	_ "golang.org/x/image/webp"
 )
 
 var (
@@ -31,6 +39,7 @@ const (
 	MediaPDF      MediaType = "pdf"
 	MediaMarkdown MediaType = "markdown"
 	MediaEPUB     MediaType = "epub"
+	MediaImage    MediaType = "image"
 )
 
 func (m MediaType) Label() string {
@@ -45,6 +54,8 @@ func (m MediaType) Label() string {
 		return "Markdown"
 	case MediaEPUB:
 		return "EPUB"
+	case MediaImage:
+		return "Image"
 	default:
 		return "Unknown"
 	}
@@ -78,6 +89,14 @@ var extToMedia = map[string]MediaType{
 	".md":       MediaMarkdown,
 	".markdown": MediaMarkdown,
 	".epub":     MediaEPUB,
+	".png":      MediaImage,
+	".jpg":      MediaImage,
+	".jpeg":     MediaImage,
+	".webp":     MediaImage,
+	".gif":      MediaImage,
+	".bmp":      MediaImage,
+	".tif":      MediaImage,
+	".tiff":     MediaImage,
 }
 
 func MediaTypeForExt(path string) MediaType {
@@ -89,6 +108,7 @@ func SupportedExtensions() []string {
 		".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v",
 		".mp3", ".flac", ".ogg", ".wav", ".m4a", ".aac",
 		".pdf", ".md", ".markdown", ".epub",
+		".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff",
 	}
 }
 
@@ -161,6 +181,14 @@ func DetectMediaType(path string) (MediaType, error) {
 			return MediaUnknown, err
 		}
 		return MediaVideo, nil
+	case MediaImage:
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
+			return MediaUnknown, err
+		}
+		if _, _, err := image.DecodeConfig(f); err != nil {
+			return MediaUnknown, fmt.Errorf("%w: invalid image file: %v", ErrCorruptHeader, err)
+		}
+		return MediaImage, nil
 	default:
 		// Sniff magic bytes when extension is unknown or omitted.
 		if bytes.HasPrefix(buf, []byte("%PDF-")) {
@@ -186,6 +214,11 @@ func DetectMediaType(path string) (MediaType, error) {
 				return MediaMusic, nil
 			}
 			return MediaVideo, nil
+		}
+		if _, err := f.Seek(0, io.SeekStart); err == nil {
+			if _, _, err := image.DecodeConfig(f); err == nil {
+				return MediaImage, nil
+			}
 		}
 		return MediaUnknown, fmt.Errorf("%w: %s", ErrUnsupportedFormat, filepath.Ext(path))
 	}

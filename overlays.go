@@ -10,7 +10,8 @@ import (
 )
 
 func (a *App) paletteOverlay(c *ui.Context, pal *palette) {
-	if !a.paletteOpen {
+	t := c.Root().AnimateTo("pal-anim", b2f(a.paletteOpen), popupMotion)
+	if !a.paletteOpen && t <= 0.02 {
 		return
 	}
 	type entry struct {
@@ -75,14 +76,17 @@ func (a *App) paletteOverlay(c *ui.Context, pal *palette) {
 	}
 
 	backdropBox := ui.Box(c.Key("pal-backdrop")).Absolute().Top(0).Left(0).Right(0).Bottom(0).
-		Background(pal.overlay).Center().Padding(24)
-	if backdropBox.Clicked() {
+		Background(pal.overlay).Center().Padding(24).Opacity(0.08 + 0.92*t)
+	if !a.paletteOpen {
+		backdropBox.PassThrough()
+	} else if backdropBox.Clicked() {
 		a.paletteOpen = false
 	}
 	backdropBox.Children(func() {
 		panel := ui.Column(c.Key("pal-panel")).Width(min(float32(540), 540)).MaxHeight(440).
 			Background(pal.popover).Radius(12).Clip()
 		floating(panel, pal)
+		animatePopup(panel, t, 8)
 		panel.Children(func() {
 			ui.Row(c).Height(44).Padding(0, 14).Gap(8).AlignItems(ui.Center).
 				BorderWidth(0, 0, 1, 0).BorderColor(pal.divider).Children(func() {
@@ -121,12 +125,15 @@ func (a *App) paletteOverlay(c *ui.Context, pal *palette) {
 }
 
 func (a *App) settingsOverlay(c *ui.Context, pal *palette) {
-	if !a.settingsOpen {
+	t := c.Root().AnimateTo("set-anim", b2f(a.settingsOpen), popupMotion)
+	if !a.settingsOpen && t <= 0.02 {
 		return
 	}
 	backdropBox := ui.Box(c.Key("set-backdrop")).Absolute().Top(0).Left(0).Right(0).Bottom(0).
-		Background(pal.overlay).Center().Padding(20)
-	if backdropBox.Clicked() {
+		Background(pal.overlay).Center().Padding(20).Opacity(0.08 + 0.92*t)
+	if !a.settingsOpen {
+		backdropBox.PassThrough()
+	} else if backdropBox.Clicked() {
 		a.settingsOpen = false
 	}
 	backdropBox.Children(func() {
@@ -142,6 +149,7 @@ func (a *App) settingsOverlay(c *ui.Context, pal *palette) {
 		panel := ui.Column(c.Key("set-panel")).Width(panW).MaxHeight(panH).
 			Background(pal.popover).Radius(12).Clip()
 		floating(panel, pal)
+		animatePopup(panel, t, 8)
 		panel.Children(func() {
 			ui.Row(c).Height(44).Padding(0, 14).AlignItems(ui.Center).
 				BorderWidth(0, 0, 1, 0).BorderColor(pal.divider).Children(func() {

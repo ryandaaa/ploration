@@ -284,6 +284,8 @@ func mediaAccent(mt model.MediaType, pal *palette) ui.Color {
 		return ui.Hex("#2563eb")
 	case model.MediaEPUB:
 		return ui.Hex("#15803d")
+	case model.MediaImage:
+		return pal.success
 	default:
 		return pal.accent
 	}

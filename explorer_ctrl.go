@@ -6,6 +6,7 @@ import (
 	"image"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -129,6 +130,17 @@ type ExplorerState struct {
 	DragPendingDst string
 	DragSeenFrame  bool
 
+	// Breadcrumb chevron subfolder dropdown state
+	ChevOpen    bool
+	ChevDir     string
+	ChevSubdirs []explorer.Entry
+	ChevX       float32
+	ChevY       float32
+
+	// Details column resize tracking
+	ColDragCol    int
+	ColDragStartW float32
+
 	MultiSelectMobile bool
 }
 
@@ -149,6 +161,11 @@ func (a *App) initExplorer() {
 		}
 	}
 
+	trashFn := mygo.Shell.TrashItemResult
+	if runtime.GOOS == "linux" {
+		trashFn = explorer.TrashOS
+	}
+
 	exp := &ExplorerState{
 		NextTabID:      1,
 		Pins:           pins,
@@ -156,7 +173,7 @@ func (a *App) initExplorer() {
 		Drives:         explorer.ListDrives(),
 		Undo:           explorer.NewUndoManager(50),
 		ThumbBitmaps:   make(map[string]*ui.Bitmap),
-		TrashFn:        mygo.Shell.TrashItemResult,
+		TrashFn:        trashFn,
 		OpenExternalFn: mygo.Shell.OpenPath,
 	}
 	exp.Thumbs = explorer.NewThumbCache(func() {
@@ -483,6 +500,60 @@ func (a *App) OpenEntry(e explorer.Entry) {
 			a.toast("Opened " + e.Name + " in external app")
 		}
 	}
+}
+
+func (a *App) OpenPathInNewTab(path string) {
+	if path == "" || a.exp == nil {
+		return
+	}
+	if isDirPath(path) {
+		a.NewTab(path)
+		return
+	}
+	if model.MediaTypeForExt(path) != model.MediaUnknown {
+		dir := filepath.Dir(path)
+		id := a.exp.NextTabID
+		a.exp.NextTabID++
+		tab := &ExplorerTab{
+			ID:        id,
+			View:      a.defaultExplorerView(),
+			SortBy:    explorer.SortName,
+			SortAsc:   true,
+			Selected:  make(map[string]bool),
+			ColWidths: [4]float32{300, 148, 128, 86},
+			History:   []TabLocation{{Dir: dir}},
+			HistIdx:   0,
+		}
+		a.exp.Tabs = append(a.exp.Tabs, tab)
+		a.exp.ActiveTab = len(a.exp.Tabs) - 1
+		a.navigateTab(tab, TabLocation{Dir: dir, MediaPath: path}, true)
+		return
+	}
+	if a.exp.OpenExternalFn != nil {
+		if err := a.exp.OpenExternalFn(path); err != nil {
+			a.toast("Could not open with OS app: " + err.Error())
+		}
+	}
+}
+
+func (a *App) OpenBreadcrumbChevron(dir string, x, y float32) {
+	if a.exp == nil || dir == "" {
+		return
+	}
+	if a.exp.ChevOpen && a.exp.ChevDir == dir {
+		a.exp.ChevOpen = false
+		return
+	}
+	subs, err := explorer.ListSubdirs(dir, a.cfg.ShowHidden)
+	if err != nil {
+		a.toast("Could not list subfolders: " + err.Error())
+		return
+	}
+	a.exp.ChevDir = dir
+	a.exp.ChevSubdirs = subs
+	a.exp.ChevX = x
+	a.exp.ChevY = y
+	a.exp.ChevOpen = true
 }
 
 func (a *App) SetTabViewMode(mode explorer.ViewMode) {

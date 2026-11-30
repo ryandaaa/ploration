@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 )
 
 type BatchResult struct {
@@ -357,6 +359,94 @@ func copyFile(ctx context.Context, src, dst string, mode os.FileMode) error {
 	return out.Close()
 }
 
+func xdgTrashDir() (string, error) {
+	dataHome := os.Getenv("XDG_DATA_HOME")
+	if dataHome == "" {
+		home, err := os.UserHomeDir()
+		if err != nil || home == "" {
+			return "", fmt.Errorf("cannot locate home directory for Trash")
+		}
+		dataHome = filepath.Join(home, ".local", "share")
+	}
+	return filepath.Join(dataHome, "Trash"), nil
+}
+
+func escapeTrashPath(p string) string {
+	parts := strings.Split(filepath.ToSlash(p), "/")
+	for i, seg := range parts {
+		parts[i] = url.PathEscape(seg)
+	}
+	return strings.Join(parts, "/")
+}
+
+// TrashOS moves path to the user's FreeDesktop Trash directory ($XDG_DATA_HOME/Trash)
+// and returns the destination path inside Trash/files so Undo can restore it cleanly.
+func TrashOS(path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Lstat(abs)
+	if err != nil {
+		return "", err
+	}
+	trashRoot, err := xdgTrashDir()
+	if err != nil {
+		return "", err
+	}
+	filesDir := filepath.Join(trashRoot, "files")
+	infoDir := filepath.Join(trashRoot, "info")
+	if err := os.MkdirAll(filesDir, 0o700); err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(infoDir, 0o700); err != nil {
+		return "", err
+	}
+
+	base := filepath.Base(abs)
+	var trashName, dstFile, infoPath string
+	var infoFile *os.File
+	for idx := 0; ; idx++ {
+		if idx == 0 {
+			trashName = base
+		} else {
+			trashName = fmt.Sprintf("%s.%d", base, idx)
+		}
+		dstFile = filepath.Join(filesDir, trashName)
+		if _, err := os.Lstat(dstFile); err == nil {
+			continue
+		}
+		infoPath = filepath.Join(infoDir, trashName+".trashinfo")
+		f, err := os.OpenFile(infoPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if err != nil {
+			if errors.Is(err, os.ErrExist) {
+				continue
+			}
+			return "", err
+		}
+		infoFile = f
+		break
+	}
+
+	meta := fmt.Sprintf("[Trash Info]\nPath=%s\nDeletionDate=%s\n",
+		escapeTrashPath(abs), time.Now().Format("2006-01-02T15:04:05"))
+	_, werr := infoFile.WriteString(meta)
+	cerr := infoFile.Close()
+	if werr != nil || cerr != nil {
+		_ = os.Remove(infoPath)
+		if werr != nil {
+			return "", werr
+		}
+		return "", cerr
+	}
+
+	if err := movePath(context.Background(), abs, dstFile, info.IsDir()); err != nil {
+		_ = os.Remove(infoPath)
+		return "", err
+	}
+	return dstFile, nil
+}
+
 func TrashItems(paths []string, trashFn func(string) (string, error)) ([]UndoAction, error) {
 	if len(paths) == 0 {
 		return nil, fmt.Errorf("no items selected")
@@ -367,13 +457,15 @@ func TrashItems(paths []string, trashFn func(string) (string, error)) ([]UndoAct
 	var undos []UndoAction
 	var errs []error
 	for _, p := range paths {
+		info, _ := os.Lstat(p)
+		isDir := info != nil && info.IsDir()
 		trashedPath, err := trashFn(p)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", filepath.Base(p), err))
 			continue
 		}
 		if trashedPath != "" {
-			undos = append(undos, UndoAction{Kind: UndoTrash, Src: p, Dst: trashedPath})
+			undos = append(undos, UndoAction{Kind: UndoTrash, Src: p, Dst: trashedPath, IsDir: isDir})
 		}
 	}
 	return undos, errors.Join(errs...)

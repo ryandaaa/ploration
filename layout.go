@@ -298,6 +298,7 @@ func (a *App) sidebarContent(c *ui.Context, pal *palette, bar ui.TitleBar, isMob
 				{Value: "", Label: "All Media"},
 				{Value: model.MediaVideo, Label: "Video"},
 				{Value: model.MediaMusic, Label: "Music"},
+				{Value: model.MediaImage, Label: "Image"},
 				{Value: model.MediaPDF, Label: "PDF"},
 				{Value: model.MediaMarkdown, Label: "Markdown"},
 				{Value: model.MediaEPUB, Label: "EPUB"},
@@ -515,6 +516,8 @@ func (a *App) mainCard(c *ui.Context, pal *palette, bar ui.TitleBar, showLeftBtn
 				a.markdownView(c, pal)
 			case loc.MediaPath != "" && a.activeType == model.MediaEPUB:
 				a.epubView(c, pal)
+			case loc.MediaPath != "" && a.activeType == model.MediaImage:
+				a.imageView(c, pal)
 			case loc.RecentMode:
 				a.homeView(c, pal)
 			case a.activeType == model.MediaVideo:
@@ -527,6 +530,8 @@ func (a *App) mainCard(c *ui.Context, pal *palette, bar ui.TitleBar, showLeftBtn
 				a.markdownView(c, pal)
 			case a.activeType == model.MediaEPUB:
 				a.epubView(c, pal)
+			case a.activeType == model.MediaImage:
+				a.imageView(c, pal)
 			default:
 				a.explorerView(c, pal, isMobile)
 			}
@@ -591,6 +596,8 @@ func (a *App) contextualRightTabs() []rightTabDef {
 		tabs = append(tabs, rightTabDef{"Queue", 3}, rightTabDef{"Marks", 1}, rightTabDef{"Notes", 2})
 	case model.MediaVideo:
 		tabs = append(tabs, rightTabDef{"Marks", 1}, rightTabDef{"Notes", 2})
+	case model.MediaImage:
+		tabs = append(tabs, rightTabDef{"Preview", 4}, rightTabDef{"Marks", 1}, rightTabDef{"Notes", 2})
 	default:
 		tabs = append(tabs, rightTabDef{"Preview", 4})
 	}
