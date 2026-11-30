@@ -117,7 +117,7 @@ func (p *Player) Render(c *ui.Context) {
 	sys := p.sys
 	p.mu.Unlock()
 	if mpv != nil {
-		ui.Image(c, mpv.bitmap).Fill().Fit(ui.Contain)
+		ui.Image(c, mpv.syncBitmap()).Fill().Fit(ui.Contain)
 		return
 	}
 	if sys != nil {
@@ -129,7 +129,7 @@ func (p *Player) Bitmap() *ui.Bitmap {
 	if p == nil || p.mpv == nil {
 		return nil
 	}
-	return p.mpv.bitmap
+	return p.mpv.syncBitmap()
 }
 
 func (p *Player) Play() {

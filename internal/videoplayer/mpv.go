@@ -141,12 +141,14 @@ func loadMPV() (*mpvAPI, error) {
 }
 
 type mpvInstance struct {
-	api       *mpvAPI
-	handle    uintptr
-	renderCtx uintptr
-	bitmap    *ui.Bitmap
-	frameBuf  *image.RGBA
-	onChange  func()
+	api        *mpvAPI
+	handle     uintptr
+	renderCtx  uintptr
+	bitmap     *ui.Bitmap
+	frameBuf   *image.RGBA
+	pendingImg *image.RGBA
+	frameDirty bool
+	onChange   func()
 
 	mu       sync.Mutex
 	ready    bool
@@ -389,8 +391,11 @@ func (m *mpvInstance) renderIfUpdated() {
 	runtime.KeepAlive(stride)
 	runtime.KeepAlive(m.frameBuf)
 	if rc == 0 {
-		// Copy into a fresh slice or update bitmap directly (Bitmap.Update reads synchronously).
-		m.bitmap.Update(m.frameBuf)
+		if m.pendingImg == nil || m.pendingImg.Rect.Dx() != w || m.pendingImg.Rect.Dy() != h {
+			m.pendingImg = image.NewRGBA(image.Rect(0, 0, w, h))
+		}
+		copy(m.pendingImg.Pix, m.frameBuf.Pix)
+		m.frameDirty = true
 		m.ready = true
 	}
 	cb := m.onChange
@@ -398,6 +403,22 @@ func (m *mpvInstance) renderIfUpdated() {
 	if rc == 0 && cb != nil {
 		cb()
 	}
+}
+
+// syncBitmap uploads an immutable snapshot of the latest frame into ui.Bitmap on the UI thread.
+func (m *mpvInstance) syncBitmap() *ui.Bitmap {
+	m.mu.Lock()
+	var fresh *image.RGBA
+	if m.frameDirty && m.pendingImg != nil {
+		fresh = image.NewRGBA(m.pendingImg.Rect)
+		copy(fresh.Pix, m.pendingImg.Pix)
+		m.frameDirty = false
+	}
+	m.mu.Unlock()
+	if fresh != nil {
+		m.bitmap.Update(fresh)
+	}
+	return m.bitmap
 }
 
 func (m *mpvInstance) drainEvents() {
