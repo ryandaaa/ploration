@@ -295,6 +295,7 @@ jobs:
           ls -lh build/android/
 
       - name: Install & smoke-test APK on real Android Emulator
+        timeout-minutes: 12
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -313,5 +314,6 @@ jobs:
           path: |
             build/android/*.apk
             ${{ runner.temp }}/android-logcat.txt
+            ${{ runner.temp }}/android-emulator.png
           if-no-files-found: ignore
           retention-days: 14
