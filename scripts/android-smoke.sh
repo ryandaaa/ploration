@@ -17,11 +17,13 @@ adb install -r -t "$APK_FILE"
 adb logcat -c
 
 echo "Launching dev.ploration.app/dev.mygo.MyGoActivity..."
+adb shell input keyevent 82 || true
 timeout 30s adb shell am start -W -n dev.ploration.app/dev.mygo.MyGoActivity || true
 sleep 5
 
 adb exec-out screencap -p > "$SHOT_FILE" || true
 adb logcat -d -v brief > "$LOG_FILE"
+adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" || true
 
 echo "=== Relevant Android Logcat ==="
 grep -E "mygo|ploration|AndroidRuntime|FATAL|SIGSEGV|Go" "$LOG_FILE" | tail -n 100 || true

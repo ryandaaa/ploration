@@ -294,6 +294,13 @@ jobs:
           go tool mygo build -platform android/amd64
           ls -lh build/android/
 
+      - name: Free disk space before Android Emulator
+        shell: bash
+        run: |
+          df -h
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup "$ANDROID_NDK_HOME" ~/.gradle/caches || true
+          df -h
+
       - name: Install & smoke-test APK on real Android Emulator
         timeout-minutes: 12
         uses: reactivecircus/android-emulator-runner@v2
@@ -301,7 +308,9 @@ jobs:
           api-level: 34
           arch: x86_64
           target: default
-          force-avd-creation: false
+          disk-size: 2048M
+          ram-size: 2048M
+          force-avd-creation: true
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
           disable-animations: true
           script: bash scripts/android-smoke.sh
