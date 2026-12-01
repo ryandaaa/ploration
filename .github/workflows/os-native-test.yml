@@ -303,27 +303,7 @@ jobs:
           force-avd-creation: false
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
           disable-animations: true
-          script: |
-            set -euo pipefail
-            APK_FILE="$(ls build/android/*.apk | head -n1)"
-            echo "Installing $APK_FILE..."
-            adb wait-for-device
-            adb install -r -t "$APK_FILE"
-            adb logcat -c
-            adb shell am start -W -n dev.ploration.app/dev.mygo.MyGoActivity
-            sleep 5
-            PID="$(adb shell pidof dev.ploration.app || true)"
-            echo "Running PID: ${PID:-<not running>}"
-            adb logcat -d -v brief > "${{ runner.temp }}/android-logcat.txt"
-            grep -E "mygo|ploration|AndroidRuntime|FATAL|SIGSEGV" "${{ runner.temp }}/android-logcat.txt" | tail -n 80 || true
-            if [ -z "$PID" ]; then
-              echo "Android app exited prematurely!" >&2
-              exit 1
-            fi
-            if grep -qE "FATAL EXCEPTION|Fatal signal|panic:" "${{ runner.temp }}/android-logcat.txt"; then
-              echo "Fatal crash detected in Android logcat!" >&2
-              exit 1
-            fi
+          script: bash scripts/android-smoke.sh
 
       - name: Upload Android APK and logcat
         if: always()

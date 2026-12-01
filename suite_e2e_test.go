@@ -309,7 +309,7 @@ func TestSuiteWaveToReadAudioPersistence(t *testing.T) {
 	dir := t.TempDir()
 
 	wav := filepath.Join(dir, "lofi.wav")
-	writeWAVFixture(t, wav, 3.0)
+	writeWAVFixture(t, wav, 15.0)
 	md := filepath.Join(dir, "chapter1.md")
 	if err := os.WriteFile(md, []byte("# Chapter One\n\nReading while listening."), 0o644); err != nil {
 		t.Fatal(err)
