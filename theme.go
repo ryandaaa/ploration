@@ -5,7 +5,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"wannawave/internal/model"
+	"ploration/internal/model"
 )
 
 type palette struct {
@@ -146,44 +146,44 @@ var washDefs = map[string]washDef{
 		accentLight: ui.Hex("#2553d6"), accentDark: ui.Hex("#6b93ff"),
 	},
 	"mist": {
-		id: "mist", name: "Slate Mist",
-		lightBg: ui.Hex("#e7ecf3"), darkBg: ui.Hex("#111722"),
-		accentLight: ui.Hex("#224fc9"), accentDark: ui.Hex("#739bff"),
+		id: "mist", name: "Sky Mist",
+		lightBg: ui.Hex("#eaf1fb"), darkBg: ui.Hex("#141b26"),
+		accentLight: ui.Hex("#3b6fd8"), accentDark: ui.Hex("#8eb2ff"),
 	},
 	"meadow": {
-		id: "meadow", name: "Sage",
-		lightBg: ui.Hex("#e8efe9"), darkBg: ui.Hex("#101a13"),
-		accentLight: ui.Hex("#16733f"), accentDark: ui.Hex("#4fd17a"),
+		id: "meadow", name: "Mint Pastel",
+		lightBg: ui.Hex("#e8f5ee"), darkBg: ui.Hex("#121e19"),
+		accentLight: ui.Hex("#1f8555"), accentDark: ui.Hex("#72dfb0"),
 	},
 	"tide": {
-		id: "tide", name: "Teal",
-		lightBg: ui.Hex("#e5eef0"), darkBg: ui.Hex("#0e191c"),
-		accentLight: ui.Hex("#0b6d82"), accentDark: ui.Hex("#4cc9e0"),
+		id: "tide", name: "Seafoam",
+		lightBg: ui.Hex("#e6f3f6"), darkBg: ui.Hex("#111d22"),
+		accentLight: ui.Hex("#147c94"), accentDark: ui.Hex("#72d6eb"),
 	},
 	"dune": {
-		id: "dune", name: "Sand",
-		lightBg: ui.Hex("#efeae2"), darkBg: ui.Hex("#1b1711"),
-		accentLight: ui.Hex("#875312"), accentDark: ui.Hex("#e0a756"),
+		id: "dune", name: "Butter Cream",
+		lightBg: ui.Hex("#f6f0e3"), darkBg: ui.Hex("#1d1a14"),
+		accentLight: ui.Hex("#9d6822"), accentDark: ui.Hex("#ebc07a"),
 	},
 	"dusk": {
-		id: "dusk", name: "Plum",
-		lightBg: ui.Hex("#ece8f1"), darkBg: ui.Hex("#171320"),
-		accentLight: ui.Hex("#6f3396"), accentDark: ui.Hex("#c48bf0"),
+		id: "dusk", name: "Lavender",
+		lightBg: ui.Hex("#f0ebf8"), darkBg: ui.Hex("#191523"),
+		accentLight: ui.Hex("#7b4db8"), accentDark: ui.Hex("#c9a8ff"),
 	},
 	"apricot": {
-		id: "apricot", name: "Clay",
-		lightBg: ui.Hex("#f2eae5"), darkBg: ui.Hex("#1d1410"),
-		accentLight: ui.Hex("#ad4a1a"), accentDark: ui.Hex("#f59660"),
+		id: "apricot", name: "Blush Peach",
+		lightBg: ui.Hex("#f9ece9"), darkBg: ui.Hex("#201616"),
+		accentLight: ui.Hex("#b85650"), accentDark: ui.Hex("#f4a39e"),
 	},
 	"aurora": {
-		id: "aurora", name: "Pine",
-		lightBg: ui.Hex("#e6efec"), darkBg: ui.Hex("#0f1a17"),
-		accentLight: ui.Hex("#116e57"), accentDark: ui.Hex("#4cd4b0"),
+		id: "aurora", name: "Matcha Pastel",
+		lightBg: ui.Hex("#edf4e8"), darkBg: ui.Hex("#151d14"),
+		accentLight: ui.Hex("#477d2f"), accentDark: ui.Hex("#9cd97e"),
 	},
 	"rex": {
-		id: "rex", name: "Stone",
-		lightBg: ui.Hex("#ecebef"), darkBg: ui.Hex("#18161a"),
-		accentLight: ui.Hex("#2553d6"), accentDark: ui.Hex("#7ea0ff"),
+		id: "rex", name: "Sakura Mist",
+		lightBg: ui.Hex("#f6ebf3"), darkBg: ui.Hex("#1e161d"),
+		accentLight: ui.Hex("#a1467e"), accentDark: ui.Hex("#eb9cd0"),
 	},
 }
 
@@ -280,8 +280,12 @@ func mediaAccent(mt model.MediaType, pal *palette) ui.Color {
 		return ui.Hex("#e14b7a")
 	case model.MediaPDF:
 		return ui.Hex("#d9483b")
+	case model.MediaWord:
+		return ui.Hex("#1e64d8")
 	case model.MediaMarkdown:
 		return ui.Hex("#2563eb")
+	case model.MediaText:
+		return ui.Hex("#0ea5e9")
 	case model.MediaEPUB:
 		return ui.Hex("#15803d")
 	case model.MediaImage:

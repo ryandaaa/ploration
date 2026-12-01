@@ -15,9 +15,9 @@ import (
 
 	xdraw "golang.org/x/image/draw"
 
-	"wannawave/internal/epub"
-	"wannawave/internal/model"
-	"wannawave/internal/pdf"
+	"ploration/internal/epub"
+	"ploration/internal/model"
+	"ploration/internal/pdf"
 )
 
 type ThumbCache struct {

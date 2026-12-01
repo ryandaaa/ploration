@@ -55,7 +55,11 @@ done
 if [ "${RUN_TESTS}" = "1" ]; then
   echo "Running go vet and race tests..."
   go vet ./...
-  go test -race -count=1 -timeout 120s ./...
+  if [ -z "${DISPLAY:-}" ] && command -v xvfb-run >/dev/null 2>&1; then
+    xvfb-run -a go test -race -count=1 -timeout 180s ./...
+  else
+    go test -race -count=1 -timeout 180s ./...
+  fi
 fi
 
 if [ -n "${PKG_VERSION:-}" ]; then
@@ -63,9 +67,9 @@ if [ -n "${PKG_VERSION:-}" ]; then
   cp mygo.json "$MYGO_JSON_BAK"
   trap 'cp "$MYGO_JSON_BAK" mygo.json && rm -f "$MYGO_JSON_BAK"' EXIT
   python3 -c 'import json, sys; p="mygo.json"; d=json.load(open(p)); d["version"]=sys.argv[1]; json.dump(d, open(p,"w"), indent=2); open(p,"a").write("\n")' "$PKG_VERSION"
-  echo "Building WannaWave version ${PKG_VERSION} for platforms: ${PLATFORMS}"
+  echo "Building Ploration version ${PKG_VERSION} for platforms: ${PLATFORMS}"
 else
-  echo "Building WannaWave for platforms: ${PLATFORMS}"
+  echo "Building Ploration for platforms: ${PLATFORMS}"
 fi
 go tool mygo build -platform "$PLATFORMS" "$@"
 
@@ -80,7 +84,7 @@ verify_deb() {
     echo "ERROR: .deb unexpectedly depends on WebKitGTK" >&2
     exit 1
   fi
-  for req in "./usr/bin/wannawave" "./opt/wannawave/wannawave" "./opt/wannawave/libpdfium.so" "./opt/wannawave/libSqlitecore.so" "./usr/share/applications/wannawave.desktop"; do
+  for req in "./usr/bin/ploration" "./opt/ploration/ploration" "./opt/ploration/libpdfium.so" "./opt/ploration/libSqlitecore.so" "./usr/share/applications/ploration.desktop"; do
     if ! echo "$contents" | grep -qF "$req"; then
       echo "ERROR: expected file missing in .deb: ${req}" >&2
       exit 1

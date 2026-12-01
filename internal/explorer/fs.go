@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	stdpath "path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -14,12 +15,15 @@ import (
 	"strings"
 	"time"
 
-	"wannawave/internal/model"
+	"ploration/internal/model"
 )
 
 func ListDir(dir string, showHidden bool, field SortField, asc bool) ([]Entry, error) {
 	if dir == "" {
 		return nil, fmt.Errorf("empty directory path")
+	}
+	if _, _, isArc := SplitArchivePath(dir); isArc {
+		return ListArchiveDir(dir, showHidden, field, asc)
 	}
 	abs, err := filepath.Abs(dir)
 	if err == nil {
@@ -90,7 +94,7 @@ func entryFromInfo(name, full string, isDir, hidden bool, info os.FileInfo) Entr
 		Mode:      mode,
 		MediaType: mt,
 		IsImage:   !isDir && isImageExt(ext),
-		IsArchive: !isDir && ext == ".zip",
+		IsArchive: !isDir && IsArchiveExt(name),
 	}
 }
 
@@ -138,6 +142,10 @@ func TypeLabelForPath(name string, isDir bool) string {
 		return "PDF Document"
 	case model.MediaMarkdown:
 		return "Markdown Document"
+	case model.MediaText:
+		return "Text / Code File"
+	case model.MediaWord:
+		return "Word Document"
 	case model.MediaEPUB:
 		return "EPUB eBook"
 	}
@@ -209,6 +217,25 @@ func FormatSize(bytes int64) string {
 }
 
 func Breadcrumbs(dir string) []BreadcrumbSegment {
+	if arc, inner, ok := SplitArchivePath(dir); ok {
+		base := Breadcrumbs(arc)
+		if inner == "" {
+			return base
+		}
+		acc := ""
+		for _, seg := range strings.Split(inner, "/") {
+			if seg == "" {
+				continue
+			}
+			if acc == "" {
+				acc = seg
+			} else {
+				acc = acc + "/" + seg
+			}
+			base = append(base, BreadcrumbSegment{Label: seg, Path: JoinArchivePath(arc, acc)})
+		}
+		return base
+	}
 	clean := filepath.Clean(dir)
 	if clean == "." || clean == "" {
 		return nil
@@ -234,6 +261,16 @@ func Breadcrumbs(dir string) []BreadcrumbSegment {
 }
 
 func ParentDir(dir string) (string, bool) {
+	if arc, inner, ok := SplitArchivePath(dir); ok {
+		if inner == "" {
+			return filepath.Dir(filepath.Clean(arc)), true
+		}
+		parentInner := stdpath.Dir(inner)
+		if parentInner == "." {
+			parentInner = ""
+		}
+		return JoinArchivePath(arc, parentInner), true
+	}
 	clean := filepath.Clean(dir)
 	parent := filepath.Dir(clean)
 	if parent == clean {
@@ -243,6 +280,9 @@ func ParentDir(dir string) (string, bool) {
 }
 
 func SearchDir(ctx context.Context, root, query string, showHidden bool, limit int) ([]Entry, error) {
+	if _, _, ok := SplitArchivePath(root); ok {
+		return SearchArchiveDir(ctx, root, query, showHidden, limit)
+	}
 	q := strings.ToLower(strings.TrimSpace(query))
 	if q == "" {
 		return ListDir(root, showHidden, SortName, true)

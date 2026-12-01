@@ -4,7 +4,7 @@ import (
 	"os"
 	"time"
 
-	"wannawave/internal/model"
+	"ploration/internal/model"
 )
 
 type ViewMode string
@@ -38,6 +38,7 @@ type Entry struct {
 	MediaType model.MediaType
 	IsImage   bool
 	IsArchive bool
+	Encrypted bool
 }
 
 type BreadcrumbSegment struct {

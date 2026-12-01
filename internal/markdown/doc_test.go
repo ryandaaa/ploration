@@ -9,7 +9,7 @@ import (
 
 	"github.com/egoist/mygo/ui/markdown/parser"
 
-	"wannawave/internal/model"
+	"ploration/internal/model"
 )
 
 func TestMarkdownLoadTOCAndSearch(t *testing.T) {
@@ -23,7 +23,7 @@ func TestMarkdownLoadTOCAndSearch(t *testing.T) {
 	src := strings.Join([]string{
 		"# Main Title",
 		"",
-		"Welcome to **WannaWave** multimedia reader.",
+		"Welcome to **Ploration** multimedia reader.",
 		"",
 		"## Setup",
 		"",
@@ -32,7 +32,7 @@ func TestMarkdownLoadTOCAndSearch(t *testing.T) {
 		"## Setup", // duplicate heading title still gets distinct block anchor
 		"",
 		"```go",
-		"fmt.Println(\"wannawave\")",
+		"fmt.Println(\"ploration\")",
 		"```",
 	}, "\n")
 	if err := os.WriteFile(mainMD, []byte(src), 0o644); err != nil {
@@ -64,9 +64,9 @@ func TestMarkdownLoadTOCAndSearch(t *testing.T) {
 		t.Fatalf("out of range AnchorBlock = %d, want -1", idx)
 	}
 
-	matches := doc.Search("wannawave")
+	matches := doc.Search("ploration")
 	if len(matches) != 2 {
-		t.Fatalf("Search('wannawave') = %d matches, want 2 (%+v)", len(matches), matches)
+		t.Fatalf("Search('ploration') = %d matches, want 2 (%+v)", len(matches), matches)
 	}
 	if doc.Search("   ") != nil {
 		t.Fatal("empty search should return nil")

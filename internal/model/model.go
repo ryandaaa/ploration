@@ -37,10 +37,120 @@ const (
 	MediaVideo    MediaType = "video"
 	MediaMusic    MediaType = "music"
 	MediaPDF      MediaType = "pdf"
+	MediaWord     MediaType = "word"
 	MediaMarkdown MediaType = "markdown"
+	MediaText     MediaType = "text"
 	MediaEPUB     MediaType = "epub"
 	MediaImage    MediaType = "image"
 )
+
+// SuiteMode identifies the focused Ploration workspace mode in the suite switcher.
+type SuiteMode string
+
+const (
+	ModeFiles SuiteMode = "files"
+	ModeWave  SuiteMode = "wave"
+	ModeVids  SuiteMode = "vids"
+	ModeRead  SuiteMode = "read"
+	ModeLens  SuiteMode = "lens"
+)
+
+// AllSuiteModes returns the ordered list of Ploration suite modes shown in the switcher.
+func AllSuiteModes() []SuiteMode {
+	return []SuiteMode{ModeFiles, ModeWave, ModeVids, ModeRead, ModeLens}
+}
+
+// ParseSuiteMode normalizes a raw mode string and falls back to ModeFiles when unknown.
+func ParseSuiteMode(raw string) SuiteMode {
+	switch SuiteMode(strings.ToLower(strings.TrimSpace(raw))) {
+	case ModeFiles:
+		return ModeFiles
+	case ModeWave:
+		return ModeWave
+	case ModeVids:
+		return ModeVids
+	case ModeRead:
+		return ModeRead
+	case ModeLens:
+		return ModeLens
+	default:
+		return ModeFiles
+	}
+}
+
+func (s SuiteMode) Valid() bool {
+	switch s {
+	case ModeFiles, ModeWave, ModeVids, ModeRead, ModeLens:
+		return true
+	default:
+		return false
+	}
+}
+
+func (s SuiteMode) Title() string {
+	switch s {
+	case ModeWave:
+		return "Wave"
+	case ModeVids:
+		return "Vids"
+	case ModeRead:
+		return "Read"
+	case ModeLens:
+		return "Lens"
+	default:
+		return "Files"
+	}
+}
+
+func (s SuiteMode) FullTitle() string {
+	return "Ploration " + s.Title()
+}
+
+func (s SuiteMode) Tagline() string {
+	switch s {
+	case ModeWave:
+		return "Music & Audio"
+	case ModeVids:
+		return "Video Theater"
+	case ModeRead:
+		return "PDF, EPUB & Docs"
+	case ModeLens:
+		return "Image Gallery"
+	default:
+		return "File Explorer"
+	}
+}
+
+func (s SuiteMode) MatchesMediaType(mt MediaType) bool {
+	switch s {
+	case ModeWave:
+		return mt == MediaMusic
+	case ModeVids:
+		return mt == MediaVideo
+	case ModeRead:
+		return mt.IsReader()
+	case ModeLens:
+		return mt == MediaImage
+	default:
+		return false
+	}
+}
+
+// SuiteModeForMediaType returns the dedicated suite mode for a media type.
+func SuiteModeForMediaType(mt MediaType) SuiteMode {
+	switch mt {
+	case MediaMusic:
+		return ModeWave
+	case MediaVideo:
+		return ModeVids
+	case MediaPDF, MediaWord, MediaMarkdown, MediaText, MediaEPUB:
+		return ModeRead
+	case MediaImage:
+		return ModeLens
+	default:
+		return ModeFiles
+	}
+}
 
 func (m MediaType) Label() string {
 	switch m {
@@ -50,8 +160,12 @@ func (m MediaType) Label() string {
 		return "Music"
 	case MediaPDF:
 		return "PDF"
+	case MediaWord:
+		return "Word"
 	case MediaMarkdown:
 		return "Markdown"
+	case MediaText:
+		return "Text / Code"
 	case MediaEPUB:
 		return "EPUB"
 	case MediaImage:
@@ -62,7 +176,7 @@ func (m MediaType) Label() string {
 }
 
 func (m MediaType) IsReader() bool {
-	return m == MediaPDF || m == MediaMarkdown || m == MediaEPUB
+	return m == MediaPDF || m == MediaWord || m == MediaMarkdown || m == MediaText || m == MediaEPUB
 }
 
 func (m MediaType) IsPlayer() bool {
@@ -86,8 +200,55 @@ var extToMedia = map[string]MediaType{
 	".aac":      MediaMusic,
 	".opus":     MediaMusic,
 	".pdf":      MediaPDF,
+	".docx":     MediaWord,
+	".doc":      MediaWord,
+	".odt":      MediaWord,
+	".rtf":      MediaWord,
 	".md":       MediaMarkdown,
 	".markdown": MediaMarkdown,
+	".txt":      MediaText,
+	".log":      MediaText,
+	".csv":      MediaText,
+	".tsv":      MediaText,
+	".ini":      MediaText,
+	".conf":     MediaText,
+	".cfg":      MediaText,
+	".env":      MediaText,
+	".go":       MediaText,
+	".py":       MediaText,
+	".js":       MediaText,
+	".jsx":      MediaText,
+	".mjs":      MediaText,
+	".cjs":      MediaText,
+	".tsx":      MediaText,
+	".rs":       MediaText,
+	".c":        MediaText,
+	".h":        MediaText,
+	".cpp":      MediaText,
+	".hpp":      MediaText,
+	".cc":       MediaText,
+	".java":     MediaText,
+	".kt":       MediaText,
+	".kts":      MediaText,
+	".rb":       MediaText,
+	".php":      MediaText,
+	".sh":       MediaText,
+	".bash":     MediaText,
+	".zsh":      MediaText,
+	".ps1":      MediaText,
+	".bat":      MediaText,
+	".sql":      MediaText,
+	".html":     MediaText,
+	".htm":      MediaText,
+	".css":      MediaText,
+	".scss":     MediaText,
+	".xml":      MediaText,
+	".json":     MediaText,
+	".yaml":     MediaText,
+	".yml":      MediaText,
+	".toml":     MediaText,
+	".mod":      MediaText,
+	".sum":      MediaText,
 	".epub":     MediaEPUB,
 	".png":      MediaImage,
 	".jpg":      MediaImage,
@@ -100,14 +261,23 @@ var extToMedia = map[string]MediaType{
 }
 
 func MediaTypeForExt(path string) MediaType {
-	return extToMedia[strings.ToLower(filepath.Ext(path))]
+	if mt, ok := extToMedia[strings.ToLower(filepath.Ext(path))]; ok {
+		return mt
+	}
+	switch strings.ToLower(filepath.Base(path)) {
+	case "makefile", "dockerfile", "license", "readme", ".gitignore", ".editorconfig", ".env":
+		return MediaText
+	}
+	return MediaUnknown
 }
 
 func SupportedExtensions() []string {
 	return []string{
 		".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v",
 		".mp3", ".flac", ".ogg", ".wav", ".m4a", ".aac",
-		".pdf", ".md", ".markdown", ".epub",
+		".pdf", ".docx", ".doc", ".odt", ".rtf", ".md", ".markdown",
+		".txt", ".log", ".json", ".yaml", ".yml", ".toml", ".go", ".py", ".js", ".tsx",
+		".epub",
 		".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff",
 	}
 }
@@ -131,10 +301,12 @@ func DetectMediaType(path string) (MediaType, error) {
 
 	extType := MediaTypeForExt(path)
 	if info.Size() == 0 {
-		// An empty markdown file can still be opened as an empty note/doc,
-		// whereas binary media/documents cannot.
-		if extType == MediaMarkdown {
-			return MediaMarkdown, nil
+		// Empty text/markdown files still open cleanly, whereas binary media/documents cannot.
+		if extType == MediaMarkdown || extType == MediaText || strings.EqualFold(filepath.Ext(path), ".ts") {
+			if strings.EqualFold(filepath.Ext(path), ".ts") {
+				return MediaText, nil
+			}
+			return extType, nil
 		}
 		return MediaUnknown, fmt.Errorf("%w: %s", ErrEmptyFile, path)
 	}
@@ -158,6 +330,11 @@ func DetectMediaType(path string) (MediaType, error) {
 			return MediaUnknown, fmt.Errorf("%w: expected %%PDF- header", ErrCorruptHeader)
 		}
 		return MediaPDF, nil
+	case MediaWord:
+		if err := validateWordHeader(strings.ToLower(filepath.Ext(path)), buf); err != nil {
+			return MediaUnknown, err
+		}
+		return MediaWord, nil
 	case MediaEPUB:
 		if len(buf) < 4 || buf[0] != 'P' || buf[1] != 'K' {
 			return MediaUnknown, fmt.Errorf("%w: expected ZIP header for EPUB", ErrCorruptHeader)
@@ -171,13 +348,22 @@ func DetectMediaType(path string) (MediaType, error) {
 			return MediaUnknown, ErrInvalidUTF8
 		}
 		return MediaMarkdown, nil
+	case MediaText:
+		if bytes.IndexByte(buf, 0) >= 0 || !utf8.Valid(trimPartialUTF8(buf)) {
+			return MediaUnknown, ErrInvalidUTF8
+		}
+		return MediaText, nil
 	case MediaMusic:
 		if err := validateAudioHeader(strings.ToLower(filepath.Ext(path)), buf); err != nil {
 			return MediaUnknown, err
 		}
 		return MediaMusic, nil
 	case MediaVideo:
-		if err := validateVideoHeader(strings.ToLower(filepath.Ext(path)), buf); err != nil {
+		extLower := strings.ToLower(filepath.Ext(path))
+		if extLower == ".ts" && bytes.IndexByte(buf, 0) < 0 && utf8.Valid(trimPartialUTF8(buf)) && !isMPEGTS(buf) {
+			return MediaText, nil
+		}
+		if err := validateVideoHeader(extLower, buf); err != nil {
 			return MediaUnknown, err
 		}
 		return MediaVideo, nil
@@ -253,6 +439,29 @@ func validateEPUBZip(path string) error {
 	return nil
 }
 
+func validateWordHeader(ext string, buf []byte) error {
+	isZIP := len(buf) >= 2 && buf[0] == 'P' && buf[1] == 'K'
+	isOLE := len(buf) >= 4 && buf[0] == 0xD0 && buf[1] == 0xCF && buf[2] == 0x11 && buf[3] == 0xE0
+	trimmed := bytes.TrimSpace(buf)
+	isRTF := bytes.HasPrefix(trimmed, []byte("{\\rtf"))
+	isXML := bytes.HasPrefix(trimmed, []byte("<?xml")) || bytes.HasPrefix(trimmed, []byte("<"))
+	switch ext {
+	case ".rtf":
+		if !isRTF {
+			return fmt.Errorf("%w: expected RTF header", ErrCorruptHeader)
+		}
+	case ".docx", ".odt":
+		if !isZIP && !isOLE {
+			return fmt.Errorf("%w: expected ZIP or encrypted Office header", ErrCorruptHeader)
+		}
+	case ".doc":
+		if !isOLE && !isZIP && !isRTF && !isXML {
+			return fmt.Errorf("%w: expected Word document header", ErrCorruptHeader)
+		}
+	}
+	return nil
+}
+
 func validateAudioHeader(ext string, buf []byte) error {
 	if len(buf) < 4 {
 		return fmt.Errorf("%w: audio file too short", ErrCorruptHeader)
@@ -284,6 +493,13 @@ func validateAudioHeader(ext string, buf []byte) error {
 		}
 	}
 	return nil
+}
+
+func isMPEGTS(buf []byte) bool {
+	if len(buf) >= 189 {
+		return buf[0] == 0x47 && buf[188] == 0x47
+	}
+	return len(buf) > 0 && buf[0] == 0x47
 }
 
 func validateVideoHeader(ext string, buf []byte) error {
@@ -412,6 +628,7 @@ const (
 )
 
 type AppSettings struct {
+	SuiteMode      SuiteMode   `json:"suiteMode"`  // "files", "wave", "vids", "read", "lens"
 	Wash           string      `json:"wash"`       // "paper", "plain", "mist", "meadow", "tide", "dune", "dusk", "apricot", "aurora", "rex"
 	Appearance     string      `json:"appearance"` // "system", "light", "dark"
 	ReaderTheme    ReaderTheme `json:"readerTheme"`
@@ -421,6 +638,7 @@ type AppSettings struct {
 	SidebarWidth   float32     `json:"sidebarWidth"`
 	RightWidth     float32     `json:"rightWidth"`
 	MusicVolume    float64     `json:"musicVolume"`
+	VideoVolume    float64     `json:"videoVolume"`
 	PlaybackSpeed  float64     `json:"playbackSpeed"`
 	Shuffle        bool        `json:"shuffle"`
 	Repeat         RepeatMode  `json:"repeat"`
@@ -433,6 +651,7 @@ type AppSettings struct {
 
 func DefaultSettings() AppSettings {
 	return AppSettings{
+		SuiteMode:      ModeFiles,
 		Wash:           "paper",
 		Appearance:     "light",
 		ReaderTheme:    ReaderPaper,
@@ -440,6 +659,7 @@ func DefaultSettings() AppSettings {
 		SidebarWidth:   250,
 		RightWidth:     320,
 		MusicVolume:    0.85,
+		VideoVolume:    1.0,
 		PlaybackSpeed:  1.0,
 		Repeat:         RepeatOff,
 		ExplorerView:   "details",

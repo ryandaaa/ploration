@@ -14,7 +14,7 @@ import (
 
 	"github.com/ebitengine/purego"
 
-	"wannawave/internal/model"
+	"ploration/internal/model"
 )
 
 var (
@@ -74,7 +74,7 @@ var (
 
 func candidatePaths() []string {
 	var paths []string
-	if custom := strings.TrimSpace(os.Getenv("WANNAWAVE_PDFIUM_PATH")); custom != "" {
+	if custom := strings.TrimSpace(os.Getenv("PLORATION_PDFIUM_PATH")); custom != "" {
 		paths = append(paths, custom)
 	}
 	var names []string

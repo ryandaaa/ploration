@@ -6,7 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"wannawave/internal/model"
+	"ploration/internal/model"
 )
 
 func (a *App) paletteOverlay(c *ui.Context, pal *palette) {
@@ -27,15 +27,15 @@ func (a *App) paletteOverlay(c *ui.Context, pal *palette) {
 		}
 	}
 
-	addIf("Open File…", "Action · Choose video, music, PDF, MD, or EPUB", func() {
+	addIf("Open File…", "Action: Choose video, music, PDF, MD, or EPUB", func() {
 		a.paletteOpen = false
 		a.openDialogFile()
 	})
-	addIf("Open Folder…", "Action · Browse a folder of media files", func() {
+	addIf("Open Folder…", "Action: Browse a folder of media files", func() {
 		a.paletteOpen = false
 		a.openDialogFolder()
 	})
-	addIf("Toggle Light / Dark", "Action · Switch appearance", func() {
+	addIf("Toggle Light / Dark", "Action: Switch appearance", func() {
 		a.paletteOpen = false
 		if pal.dark {
 			a.setAppearance("light")
@@ -43,33 +43,33 @@ func (a *App) paletteOverlay(c *ui.Context, pal *palette) {
 			a.setAppearance("dark")
 		}
 	})
-	addIf("Settings & Themes", "Action · Pick surface tint, light/dark mode & reader theme", func() {
+	addIf("Settings & Themes", "Action: Pick surface tint, light/dark mode & reader theme", func() {
 		a.paletteOpen = false
 		a.settingsOpen = true
 	})
-	addIf("UI Zoom: 125% (HiDPI)", "Action · Scale entire interface to 125%", func() {
+	addIf("UI Zoom: 125% (HiDPI)", "Action: Scale entire interface to 125%", func() {
 		a.paletteOpen = false
 		a.setUIZoom(1.25)
 	})
-	addIf("UI Zoom: 150% (4K HiDPI)", "Action · Scale entire interface to 150%", func() {
+	addIf("UI Zoom: 150% (4K HiDPI)", "Action: Scale entire interface to 150%", func() {
 		a.paletteOpen = false
 		a.setUIZoom(1.50)
 	})
-	addIf("UI Zoom: Reset 100%", "Action · Reset interface scale to 100%", func() {
+	addIf("UI Zoom: Reset 100%", "Action: Reset interface scale to 100%", func() {
 		a.paletteOpen = false
 		a.setUIZoom(1.0)
 	})
 
 	for _, r := range a.recents {
 		rec := r
-		addIf(rec.Title, recentSubtitle(rec)+" · "+rec.Path, func() {
+		addIf(rec.Title, recentSubtitle(rec)+" - "+rec.Path, func() {
 			a.paletteOpen = false
 			a.defer_(func() { _ = a.OpenPath(rec.Path) })
 		})
 	}
 	for _, f := range a.folderFiles {
 		ff := f
-		addIf(ff.Title, "Folder · "+ff.MediaType.Label(), func() {
+		addIf(ff.Title, "Folder: "+ff.MediaType.Label(), func() {
 			a.paletteOpen = false
 			a.defer_(func() { _ = a.OpenPath(ff.Path) })
 		})

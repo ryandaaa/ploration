@@ -584,69 +584,7 @@ func addZipFile(zw *zip.Writer, srcPath, arcName string, info os.FileInfo) error
 }
 
 func ExtractZIP(ctx context.Context, zipPath, destDir string, progress func(BatchProgress)) error {
-	zr, err := zip.OpenReader(zipPath)
-	if err != nil {
-		return err
-	}
-	defer zr.Close()
-	absDest, err := filepath.Abs(destDir)
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(absDest, 0o755); err != nil {
-		return err
-	}
-	total := len(zr.File)
-	for i, f := range zr.File {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		if progress != nil {
-			progress(BatchProgress{Op: "Extract", Current: f.Name, Done: i, Total: total})
-		}
-		// Reject zip-slip traversal paths before creating files.
-		cleaned := filepath.FromSlash(strings.TrimLeft(f.Name, `/\`))
-		target := filepath.Join(absDest, cleaned)
-		rel, err := filepath.Rel(absDest, target)
-		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			return fmt.Errorf("unsafe archive entry %q escapes destination", f.Name)
-		}
-		if f.FileInfo().IsDir() {
-			if err := os.MkdirAll(target, 0o755); err != nil {
-				return err
-			}
-			continue
-		}
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-			return err
-		}
-		rc, err := f.Open()
-		if err != nil {
-			return err
-		}
-		mode := f.Mode().Perm()
-		if mode == 0 {
-			mode = 0o644
-		}
-		out, err := os.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, mode)
-		if err != nil {
-			rc.Close()
-			return err
-		}
-		_, copyErr := io.Copy(out, rc)
-		closeErr := out.Close()
-		rc.Close()
-		if copyErr != nil {
-			return copyErr
-		}
-		if closeErr != nil {
-			return closeErr
-		}
-	}
-	if progress != nil {
-		progress(BatchProgress{Op: "Extract", Done: total, Total: total})
-	}
-	return nil
+	return ExtractArchive(ctx, zipPath, nil, destDir, progress)
 }
 
 func ComputeProperties(ctx context.Context, paths []string) (Properties, error) {
@@ -655,6 +593,19 @@ func ComputeProperties(ctx context.Context, paths []string) (Properties, error) 
 	}
 	var prop Properties
 	if len(paths) == 1 {
+		if arc, inner, ok := SplitArchivePath(paths[0]); ok {
+			name := filepath.Base(arc)
+			if inner != "" {
+				name = filepath.Base(filepath.FromSlash(inner))
+			}
+			return Properties{
+				Name:      name,
+				Path:      paths[0],
+				ParentDir: arc,
+				TypeLabel: "Archive Item",
+				ReadOnly:  true,
+			}, nil
+		}
 		p := filepath.Clean(paths[0])
 		info, err := os.Lstat(p)
 		if err != nil {

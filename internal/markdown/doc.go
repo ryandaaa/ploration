@@ -12,7 +12,7 @@ import (
 
 	"github.com/egoist/mygo/ui/markdown/parser"
 
-	"wannawave/internal/model"
+	"ploration/internal/model"
 )
 
 const MaxMarkdownBytes = 32 << 20 // 32 MiB safety guard
@@ -137,7 +137,7 @@ func BlockAnchorName(blockIdx int) string {
 	return fmt.Sprintf("ww-block-%d", blockIdx)
 }
 
-// AnchorBlock resolves WannaWave's internal block anchors ("ww-block-<idx>")
+// AnchorBlock resolves Ploration's internal block anchors ("ww-block-<idx>")
 // for markdown.Options.AnchorBlock, returning -1 for standard heading slugs.
 func AnchorBlock(d *parser.Document, name string) int {
 	rest, ok := strings.CutPrefix(strings.TrimPrefix(name, "#"), "ww-block-")

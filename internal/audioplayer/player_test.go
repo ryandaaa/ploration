@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"wannawave/internal/model"
+	"ploration/internal/model"
 )
 
 func writeTestWAV(t *testing.T, path string, durSec float64) {
@@ -130,7 +130,7 @@ func TestAudioFormatsWithFFmpeg(t *testing.T) {
 		name string
 		args []string
 	}{
-		{"song.mp3", []string{"-metadata", "title=Wave Track", "-metadata", "artist=WannaWave"}},
+		{"song.mp3", []string{"-metadata", "title=Wave Track", "-metadata", "artist=Ploration"}},
 		{"song.ogg", []string{"-c:a", "libvorbis"}},
 		{"song.flac", nil},
 	}

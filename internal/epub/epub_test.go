@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"wannawave/internal/model"
+	"ploration/internal/model"
 )
 
 func buildTestEPUB(t *testing.T, path string, opts struct {
@@ -110,7 +110,7 @@ func buildTestEPUB(t *testing.T, path string, opts struct {
 	add("OEBPS/text/ch1.xhtml", []byte(`<!DOCTYPE html>
 <html><head><title>Ch 1</title></head><body>
   <h1 id="intro">Chapter 1: Start</h1>
-  <p>Hello <b>bold</b> and <i>italic</i> world of WannaWave.</p>
+  <p>Hello <b>bold</b> and <i>italic</i> world of Ploration.</p>
   <blockquote>A wise quote about multimedia.</blockquote>
   <img src="../images/cover.png" alt="Cover"/>
 </body></html>`))
@@ -119,7 +119,7 @@ func buildTestEPUB(t *testing.T, path string, opts struct {
 		add("OEBPS/text/ch2.xhtml", []byte(`<!DOCTYPE html>
 <html><body>
   <h2>Chapter 2: Deep Dive</h2>
-  <p>Second chapter searching for WannaWave highlights.</p>
+  <p>Second chapter searching for Ploration highlights.</p>
   <ul><li>First item</li><li>Second item</li></ul>
 </body></html>`))
 	}
@@ -151,7 +151,7 @@ func TestEPUBHappyPaths(t *testing.T) {
 		if len(b.Chapters) != 2 || len(b.TOC) != 2 {
 			t.Fatalf("chapters=%d toc=%d", len(b.Chapters), len(b.TOC))
 		}
-		if !strings.Contains(b.Chapters[0].PlainText, "Hello bold and italic world of WannaWave.") {
+		if !strings.Contains(b.Chapters[0].PlainText, "Hello bold and italic world of Ploration.") {
 			t.Fatalf("ch1 plaintext = %q", b.Chapters[0].PlainText)
 		}
 
@@ -172,9 +172,9 @@ func TestEPUBHappyPaths(t *testing.T) {
 		}
 
 		// Full-book search across chapters
-		hits := b.Search("WannaWave")
+		hits := b.Search("Ploration")
 		if len(hits) != 2 || hits[0].Chapter != 0 || hits[1].Chapter != 1 {
-			t.Fatalf("Search('WannaWave') = %+v", hits)
+			t.Fatalf("Search('Ploration') = %+v", hits)
 		}
 	}
 }

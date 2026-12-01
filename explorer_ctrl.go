@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	"os"
@@ -13,10 +14,10 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
-	"wannawave/internal/epub"
-	"wannawave/internal/explorer"
-	"wannawave/internal/model"
-	"wannawave/internal/pdf"
+	"ploration/internal/epub"
+	"ploration/internal/explorer"
+	"ploration/internal/model"
+	"ploration/internal/pdf"
 )
 
 type TabLocation struct {
@@ -93,6 +94,13 @@ type ExplorerState struct {
 	NewItemDir  bool
 	NewItemBuf  string
 	NewItemErr  string
+
+	ArchivePasswords map[string]string
+	ArcPassOpen      bool
+	ArcPassArchive   string
+	ArcPassBuf       string
+	ArcPassErr       string
+	ArcPassRetry     func()
 
 	PropsOpen    bool
 	PropsLoading bool
@@ -290,9 +298,7 @@ func (a *App) navigateTab(tab *ExplorerTab, loc TabLocation, push bool) {
 		return
 	}
 	if loc.Dir != "" && !loc.RecentMode {
-		if abs, err := filepath.Abs(loc.Dir); err == nil {
-			loc.Dir = abs
-		}
+		loc.Dir = explorer.NormalizeDirPath(loc.Dir)
 	}
 	if push {
 		if tab.HistIdx >= 0 && tab.HistIdx+1 < len(tab.History) {
@@ -360,10 +366,10 @@ func (a *App) updateWindowTitle(title string) {
 		return
 	}
 	if title == "" {
-		a.win.SetTitle("WannaWave")
+		a.win.SetTitle("Ploration")
 		return
 	}
-	a.win.SetTitle(title + " - WannaWave")
+	a.win.SetTitle(title + " - Ploration")
 }
 
 func (a *App) syncActiveTabMedia() {
@@ -394,11 +400,7 @@ func (a *App) loadTabDirectory(tab *ExplorerTab, dir string) {
 	if tab == nil || dir == "" {
 		return
 	}
-	lbl := filepath.Base(dir)
-	if lbl == "/" || lbl == "." {
-		lbl = dir
-	}
-	tab.Title = lbl
+	tab.Title = explorer.DisplayDirTitle(dir)
 	tab.AddrBuf = dir
 	tab.LoadErr = ""
 	ents, err := explorer.ListDir(dir, a.cfg.ShowHidden, tab.SortBy, tab.SortAsc)
@@ -452,7 +454,13 @@ func (a *App) GoUp() {
 	}
 	loc := tab.location()
 	if loc.MediaPath != "" {
-		a.navigateTab(tab, TabLocation{Dir: filepath.Dir(loc.MediaPath)}, true)
+		parent := filepath.Dir(loc.MediaPath)
+		if _, _, isArc := explorer.SplitArchivePath(loc.MediaPath); isArc {
+			if p, ok := explorer.ParentDir(loc.MediaPath); ok {
+				parent = p
+			}
+		}
+		a.navigateTab(tab, TabLocation{Dir: parent}, true)
 		return
 	}
 	if loc.RecentMode {
@@ -464,6 +472,10 @@ func (a *App) GoUp() {
 }
 
 func (a *App) OpenExplorerDir(dir string) {
+	if a.suiteMode != model.ModeFiles {
+		a.openFolderInCurrentMode(dir)
+		return
+	}
 	tab := a.expTab()
 	if tab == nil {
 		a.NewTab(dir)
@@ -473,6 +485,10 @@ func (a *App) OpenExplorerDir(dir string) {
 }
 
 func (a *App) OpenRecentMediaView() {
+	if a.suiteMode != model.ModeFiles {
+		a.clearActiveMediaForModeHome()
+		return
+	}
 	tab := a.expTab()
 	if tab == nil {
 		tab = a.NewTab("")
@@ -485,16 +501,43 @@ func (a *App) OpenEntry(e explorer.Entry) {
 		a.OpenExplorerDir(e.Path)
 		return
 	}
+	if e.IsArchive {
+		a.OpenExplorerDir(explorer.JoinArchivePath(e.Path, ""))
+		return
+	}
 	if e.MediaType != model.MediaUnknown {
+		tabDir := filepath.Dir(e.Path)
+		if _, _, isArc := explorer.SplitArchivePath(e.Path); isArc {
+			if p, ok := explorer.ParentDir(e.Path); ok {
+				tabDir = p
+			}
+		}
 		tab := a.expTab()
 		if tab == nil {
-			tab = a.NewTab(filepath.Dir(e.Path))
+			tab = a.NewTab(tabDir)
 		}
-		a.navigateTab(tab, TabLocation{Dir: filepath.Dir(e.Path), MediaPath: e.Path}, true)
+		a.navigateTab(tab, TabLocation{Dir: tabDir, MediaPath: e.Path}, true)
 		return
 	}
 	if a.exp.OpenExternalFn != nil {
-		if err := a.exp.OpenExternalFn(e.Path); err != nil {
+		openTarget := e.Path
+		if arcFile, _, isArc := explorer.SplitArchivePath(e.Path); isArc {
+			mat, err := explorer.MaterializeArchiveEntryWithPassword(e.Path, "", a.archivePasswordFor(arcFile))
+			if err != nil {
+				if errors.Is(err, explorer.ErrArchivePasswordRequired) || errors.Is(err, explorer.ErrWrongArchivePassword) {
+					if errors.Is(err, explorer.ErrWrongArchivePassword) {
+						a.clearArchivePassword(arcFile)
+					}
+					entCopy := e
+					a.promptArchivePassword(arcFile, func() { a.OpenEntry(entCopy) })
+					return
+				}
+				a.toast("Could not extract archive entry: " + err.Error())
+				return
+			}
+			openTarget = mat
+		}
+		if err := a.exp.OpenExternalFn(openTarget); err != nil {
 			a.toast("Could not open with OS app: " + err.Error())
 		} else {
 			a.toast("Opened " + e.Name + " in external app")
@@ -510,8 +553,21 @@ func (a *App) OpenPathInNewTab(path string) {
 		a.NewTab(path)
 		return
 	}
+	if explorer.IsArchiveExt(path) {
+		a.NewTab(explorer.JoinArchivePath(path, ""))
+		return
+	}
+	if _, _, isArc := explorer.SplitArchivePath(path); isArc && a.isEntryDir(path) {
+		a.NewTab(path)
+		return
+	}
 	if model.MediaTypeForExt(path) != model.MediaUnknown {
 		dir := filepath.Dir(path)
+		if _, _, isArc := explorer.SplitArchivePath(path); isArc {
+			if p, ok := explorer.ParentDir(path); ok {
+				dir = p
+			}
+		}
 		id := a.exp.NextTabID
 		a.exp.NextTabID++
 		tab := &ExplorerTab{
@@ -530,7 +586,16 @@ func (a *App) OpenPathInNewTab(path string) {
 		return
 	}
 	if a.exp.OpenExternalFn != nil {
-		if err := a.exp.OpenExternalFn(path); err != nil {
+		openTarget := path
+		if _, _, isArc := explorer.SplitArchivePath(path); isArc {
+			mat, err := explorer.MaterializeArchiveEntry(path, "")
+			if err != nil {
+				a.toast("Could not extract archive entry: " + err.Error())
+				return
+			}
+			openTarget = mat
+		}
+		if err := a.exp.OpenExternalFn(openTarget); err != nil {
 			a.toast("Could not open with OS app: " + err.Error())
 		}
 	}
@@ -722,6 +787,10 @@ func (a *App) StartInlineRename(tab *ExplorerTab, path string) {
 	if tab == nil || path == "" {
 		return
 	}
+	if _, _, isArc := explorer.SplitArchivePath(path); isArc {
+		a.toast("Archives are read-only")
+		return
+	}
 	tab.RenPath = path
 	tab.RenBuf = filepath.Base(path)
 	tab.RenErr = ""
@@ -769,13 +838,19 @@ func (a *App) CancelInlineRename(tab *ExplorerTab) {
 }
 
 func (a *App) OpenNewItemDialog(isDir bool) {
+	tab := a.expTab()
+	if tab != nil {
+		if _, _, isArc := explorer.SplitArchivePath(tab.location().Dir); isArc {
+			a.toast("Archives are read-only")
+			return
+		}
+	}
 	a.exp.NewItemOpen = true
 	a.exp.NewItemDir = isDir
 	base := "New Folder"
 	if !isDir {
 		base = "New Document.txt"
 	}
-	tab := a.expTab()
 	if tab != nil && tab.location().Dir != "" {
 		base = explorer.UniqueName(tab.location().Dir, base, isDir)
 	}
@@ -826,9 +901,20 @@ func (a *App) CopySelection(cut bool) {
 		a.toast("Select one or more items first")
 		return
 	}
+	hasVirtual := false
+	for _, p := range paths {
+		if _, _, ok := explorer.SplitArchivePath(p); ok {
+			hasVirtual = true
+			break
+		}
+	}
+	if cut && hasVirtual {
+		a.toast("Archives are read-only; use Copy or Extract")
+		return
+	}
 	a.exp.ClipPaths = append([]string(nil), paths...)
 	a.exp.ClipCut = cut
-	if a.win != nil {
+	if a.win != nil && !hasVirtual {
 		_ = mygo.Clipboard.WriteFiles(paths...)
 	}
 	if cut {
@@ -864,6 +950,10 @@ func (a *App) PasteIntoActiveDir() {
 }
 
 func (a *App) PasteIntoDir(dstDir string) {
+	if _, _, inArc := explorer.SplitArchivePath(dstDir); inArc {
+		a.toast("Archives are read-only")
+		return
+	}
 	srcs := append([]string(nil), a.exp.ClipPaths...)
 	move := a.exp.ClipCut
 	if len(srcs) == 0 && a.win != nil {
@@ -874,6 +964,16 @@ func (a *App) PasteIntoDir(dstDir string) {
 	}
 	if len(srcs) == 0 {
 		a.toast("Clipboard has no files to paste")
+		return
+	}
+	var virtualSrcs []string
+	for _, s := range srcs {
+		if _, _, ok := explorer.SplitArchivePath(s); ok {
+			virtualSrcs = append(virtualSrcs, s)
+		}
+	}
+	if len(virtualSrcs) > 0 && len(virtualSrcs) == len(srcs) {
+		a.ExtractVirtualEntries(virtualSrcs, dstDir, nil)
 		return
 	}
 	a.RunCopyOrMove(srcs, dstDir, move, func() {
@@ -972,6 +1072,12 @@ func (a *App) DeleteSelection(permanent bool) {
 		a.toast("Select items to delete")
 		return
 	}
+	for _, p := range paths {
+		if _, _, ok := explorer.SplitArchivePath(p); ok {
+			a.toast("Archives are read-only")
+			return
+		}
+	}
 	if permanent {
 		a.exp.ConfirmDelPaths = paths
 		a.exp.ConfirmDelPermanent = true
@@ -1042,6 +1148,10 @@ func (a *App) CompressSelectionZIP() {
 		return
 	}
 	dir := tab.location().Dir
+	if _, _, inArc := explorer.SplitArchivePath(dir); inArc {
+		a.toast("Archives are read-only")
+		return
+	}
 	base := "archive.zip"
 	if len(paths) == 1 {
 		stem, _ := explorer.SplitStemExt(filepath.Base(paths[0]), isDirPath(paths[0]))
@@ -1075,39 +1185,213 @@ func (a *App) CompressSelectionZIP() {
 }
 
 func (a *App) ExtractSelectedZIP() {
+	a.ExtractArchiveAction(false)
+}
+
+func (a *App) ExtractArchiveAction(onlySelected bool) {
 	tab := a.expTab()
-	paths := a.SelectedPaths(tab)
-	if tab == nil || len(paths) != 1 || strings.ToLower(filepath.Ext(paths[0])) != ".zip" {
-		a.toast("Select a single .zip archive to extract")
+	if tab == nil {
 		return
 	}
-	zipPath := paths[0]
-	stem, _ := explorer.SplitStemExt(filepath.Base(zipPath), false)
-	outName := explorer.UniqueName(filepath.Dir(zipPath), stem, true)
-	outDir := filepath.Join(filepath.Dir(zipPath), outName)
+	loc := tab.location()
+	paths := a.SelectedPaths(tab)
+	var arcFile string
+	var targets []string
+
+	if af, _, inArc := explorer.SplitArchivePath(loc.Dir); inArc {
+		arcFile = af
+		if onlySelected {
+			for _, p := range paths {
+				if paf, inner, ok := explorer.SplitArchivePath(p); ok && paf == arcFile && inner != "" {
+					targets = append(targets, inner)
+				}
+			}
+			if len(targets) == 0 {
+				a.toast("Select items inside the archive to extract")
+				return
+			}
+		}
+	} else {
+		if len(paths) != 1 || !explorer.IsArchiveExt(paths[0]) {
+			a.toast("Select a single archive (.zip, .tar, .tar.gz, .tgz) to extract")
+			return
+		}
+		arcFile = paths[0]
+	}
+
+	stem, _ := explorer.SplitStemExt(filepath.Base(arcFile), false)
+	if stem == "" {
+		stem = "extracted"
+	}
+	outName := explorer.UniqueName(filepath.Dir(arcFile), stem, true)
+	outDir := filepath.Join(filepath.Dir(arcFile), outName)
+	a.runExtractArchive(arcFile, targets, outDir, "Extracted to "+outName, func(err error) {
+		if errors.Is(err, explorer.ErrArchivePasswordRequired) || errors.Is(err, explorer.ErrWrongArchivePassword) {
+			if errors.Is(err, explorer.ErrWrongArchivePassword) {
+				a.clearArchivePassword(arcFile)
+			}
+			a.promptArchivePassword(arcFile, func() { a.ExtractArchiveAction(onlySelected) })
+		}
+	})
+}
+
+func (a *App) ExtractVirtualEntries(virtualPaths []string, destDir string, onDone func(error)) {
+	if len(virtualPaths) == 0 || destDir == "" {
+		return
+	}
+	// Group by source archive preserving order
+	groups := make(map[string][]string)
+	var archives []string
+	for _, vp := range virtualPaths {
+		af, inner, ok := explorer.SplitArchivePath(vp)
+		if !ok {
+			continue
+		}
+		if _, exists := groups[af]; !exists {
+			archives = append(archives, af)
+		}
+		if inner != "" {
+			groups[af] = append(groups[af], inner)
+		}
+	}
+	if len(archives) == 0 {
+		return
+	}
 	if a.exp.BatchActive {
+		a.toast("Another file operation is already running")
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	a.exp.BatchActive = true
 	a.exp.BatchCancel = cancel
-	a.exp.BatchProgress = explorer.BatchProgress{Op: "Extract", Total: 1}
+	a.exp.BatchProgress = explorer.BatchProgress{Op: "Extract", Total: len(virtualPaths)}
 	go func() {
 		defer cancel()
-		err := explorer.ExtractZIP(ctx, zipPath, outDir, func(p explorer.BatchProgress) {
+		var firstErr error
+		var lockedArc string
+		for _, af := range archives {
+			pw := a.archivePasswordFor(af)
+			if err := explorer.ExtractArchiveWithPassword(ctx, af, groups[af], destDir, pw, func(p explorer.BatchProgress) {
+				a.runOnUI(func() { a.exp.BatchProgress = p })
+			}); err != nil && firstErr == nil {
+				firstErr = err
+				lockedArc = af
+			}
+		}
+		a.runOnUI(func() {
+			a.exp.BatchActive = false
+			a.exp.BatchCancel = nil
+			if firstErr != nil {
+				if (errors.Is(firstErr, explorer.ErrArchivePasswordRequired) || errors.Is(firstErr, explorer.ErrWrongArchivePassword)) && lockedArc != "" {
+					if errors.Is(firstErr, explorer.ErrWrongArchivePassword) {
+						a.clearArchivePassword(lockedArc)
+					}
+					vpCopy := append([]string(nil), virtualPaths...)
+					a.promptArchivePassword(lockedArc, func() { a.ExtractVirtualEntries(vpCopy, destDir, onDone) })
+					return
+				}
+				a.toast("Extract failed: " + firstErr.Error())
+			} else {
+				a.RefreshActiveTab()
+				a.toast(fmt.Sprintf("Extracted %d item(s)", len(virtualPaths)))
+			}
+			if onDone != nil {
+				onDone(firstErr)
+			}
+		})
+	}()
+}
+
+func (a *App) runExtractArchive(arcFile string, targets []string, outDir, okMsg string, onDone func(error)) {
+	if a.exp.BatchActive {
+		a.toast("Another file operation is already running")
+		return
+	}
+	pw := a.archivePasswordFor(arcFile)
+	ctx, cancel := context.WithCancel(context.Background())
+	a.exp.BatchActive = true
+	a.exp.BatchCancel = cancel
+	a.exp.BatchProgress = explorer.BatchProgress{Op: "Extract", Total: max(len(targets), 1)}
+	go func() {
+		defer cancel()
+		err := explorer.ExtractArchiveWithPassword(ctx, arcFile, targets, outDir, pw, func(p explorer.BatchProgress) {
 			a.runOnUI(func() { a.exp.BatchProgress = p })
 		})
 		a.runOnUI(func() {
 			a.exp.BatchActive = false
 			a.exp.BatchCancel = nil
 			if err != nil {
-				a.toast("Extract failed: " + err.Error())
-				return
+				if !(errors.Is(err, explorer.ErrArchivePasswordRequired) || errors.Is(err, explorer.ErrWrongArchivePassword)) {
+					a.toast("Extract failed: " + err.Error())
+				}
+			} else {
+				a.RefreshActiveTab()
+				if okMsg != "" {
+					a.toast(okMsg)
+				}
 			}
-			a.RefreshActiveTab()
-			a.toast("Extracted to " + outName)
+			if onDone != nil {
+				onDone(err)
+			}
 		})
 	}()
+}
+
+func (a *App) archivePasswordFor(arcFile string) string {
+	if a.exp == nil || arcFile == "" || a.exp.ArchivePasswords == nil {
+		return ""
+	}
+	return a.exp.ArchivePasswords[filepath.Clean(arcFile)]
+}
+
+func (a *App) clearArchivePassword(arcFile string) {
+	if a.exp != nil && a.exp.ArchivePasswords != nil && arcFile != "" {
+		delete(a.exp.ArchivePasswords, filepath.Clean(arcFile))
+	}
+}
+
+func (a *App) promptArchivePassword(arcFile string, retryFn func()) {
+	if a.exp == nil || arcFile == "" {
+		return
+	}
+	a.exp.ArcPassArchive = filepath.Clean(arcFile)
+	a.exp.ArcPassBuf = ""
+	a.exp.ArcPassErr = ""
+	a.exp.ArcPassRetry = retryFn
+	a.exp.ArcPassOpen = true
+}
+
+func (a *App) SubmitArchivePassword() {
+	if a.exp == nil || a.exp.ArcPassArchive == "" {
+		return
+	}
+	pw := a.exp.ArcPassBuf
+	if pw == "" {
+		a.exp.ArcPassErr = "Enter a password to unlock"
+		return
+	}
+	if err := explorer.VerifyArchivePassword(a.exp.ArcPassArchive, pw); err != nil {
+		if errors.Is(err, explorer.ErrWrongArchivePassword) {
+			a.exp.ArcPassErr = "Incorrect archive password"
+		} else {
+			a.exp.ArcPassErr = err.Error()
+		}
+		return
+	}
+	if a.exp.ArchivePasswords == nil {
+		a.exp.ArchivePasswords = make(map[string]string)
+	}
+	a.exp.ArchivePasswords[a.exp.ArcPassArchive] = pw
+	retry := a.exp.ArcPassRetry
+	a.exp.ArcPassOpen = false
+	a.exp.ArcPassBuf = ""
+	a.exp.ArcPassErr = ""
+	a.exp.ArcPassRetry = nil
+	a.toast("Unlocked " + filepath.Base(a.exp.ArcPassArchive))
+	a.syncPreviewForSelection(a.expTab())
+	if retry != nil {
+		retry()
+	}
 }
 
 func (a *App) OpenProperties(paths []string) {
@@ -1312,8 +1596,36 @@ func (a *App) syncPreviewForSelection(tab *ExplorerTab) {
 			}
 		case ent.IsImage:
 			// Rendered from ThumbCache directly via thumbBitmapFor on UI thread.
-		case ent.Size <= 256*1024 && isTextPreviewExt(ent.Ext):
-			if b, err := os.ReadFile(ent.Path); err == nil {
+		case ent.IsArchive:
+			if needs, nerr := explorer.ArchiveNeedsPassword(ent.Path); nerr == nil && needs {
+				meta = append(meta, "Protection: Password-protected ZIP")
+			}
+			if ents, err := explorer.ListArchiveDir(explorer.JoinArchivePath(ent.Path, ""), a.cfg.ShowHidden, explorer.SortName, true); err == nil {
+				dirs, files := 0, 0
+				for _, s := range ents {
+					if s.IsDir {
+						dirs++
+					} else {
+						files++
+					}
+				}
+				meta = append(meta, fmt.Sprintf("Archive entries: %d folders, %d files", dirs, files))
+			} else {
+				loadErr = err.Error()
+			}
+		case ent.Size <= 256*1024 && (ent.MediaType == model.MediaText || ent.MediaType == model.MediaMarkdown || isTextPreviewExt(ent.Ext)):
+			if arcFile, _, isArc := explorer.SplitArchivePath(ent.Path); isArc {
+				if ent.Encrypted {
+					meta = append(meta, "Protection: Password-protected")
+				}
+				if b, err := explorer.ReadArchiveEntryWithPassword(ent.Path, 256*1024, a.archivePasswordFor(arcFile)); err == nil {
+					text = truncatePreviewText(string(b), 900)
+				} else if errors.Is(err, explorer.ErrArchivePasswordRequired) {
+					loadErr = "Password required to preview"
+				} else {
+					loadErr = err.Error()
+				}
+			} else if b, err := os.ReadFile(ent.Path); err == nil {
 				text = truncatePreviewText(string(b), 900)
 			}
 		}
@@ -1343,11 +1655,41 @@ func truncatePreviewText(s string, maxChars int) string {
 
 func isTextPreviewExt(ext string) bool {
 	switch ext {
-	case ".md", ".markdown", ".mdx", ".txt", ".log", ".json", ".yaml", ".yml", ".toml", ".csv", ".go", ".py", ".js", ".ts", ".sh":
+	case ".md", ".markdown", ".mdx", ".txt", ".log", ".json", ".yaml", ".yml", ".toml", ".csv",
+		".go", ".py", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".rs", ".c", ".h", ".cpp", ".hpp",
+		".java", ".kt", ".rb", ".php", ".sql", ".html", ".htm", ".css", ".scss", ".xml", ".sh", ".ps1", ".bat":
 		return true
 	default:
 		return false
 	}
+}
+
+func (a *App) isEntryDir(p string) bool {
+	if isDirPath(p) {
+		return true
+	}
+	if _, inner, isArc := explorer.SplitArchivePath(p); isArc {
+		if inner == "" {
+			return true
+		}
+		if tab := a.expTab(); tab != nil {
+			for _, e := range tab.Entries {
+				if e.Path == p {
+					return e.IsDir
+				}
+			}
+		}
+		if parent, ok := explorer.ParentDir(p); ok {
+			if ents, err := explorer.ListArchiveDir(parent, true, explorer.SortName, true); err == nil {
+				for _, e := range ents {
+					if e.Path == p {
+						return e.IsDir
+					}
+				}
+			}
+		}
+	}
+	return false
 }
 
 func isDirPath(p string) bool {

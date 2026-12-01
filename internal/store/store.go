@@ -12,7 +12,7 @@ import (
 
 	"github.com/egoist/mygo/plugins/sqlite"
 
-	"wannawave/internal/model"
+	"ploration/internal/model"
 )
 
 var (
@@ -245,8 +245,27 @@ func (s *Store) ListBookmarks(filePath string) ([]model.Bookmark, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := make([]model.Bookmark, 0, len(rows.Values))
-	for _, r := range rows.Values {
+	return scanBookmarks(rows.Values), nil
+}
+
+// ListRecentBookmarks returns the most recently created bookmarks across all files.
+func (s *Store) ListRecentBookmarks(limit int) ([]model.Bookmark, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+	rows, err := s.db.Query(context.Background(), `
+		SELECT id, file_path, media_type, title, page, chapter, position, created_at
+		FROM bookmarks ORDER BY created_at DESC, id DESC LIMIT ?
+	`, limit)
+	if err != nil {
+		return nil, err
+	}
+	return scanBookmarks(rows.Values), nil
+}
+
+func scanBookmarks(vals [][]any) []model.Bookmark {
+	out := make([]model.Bookmark, 0, len(vals))
+	for _, r := range vals {
 		out = append(out, model.Bookmark{
 			ID:        asInt64(r[0]),
 			FilePath:  asString(r[1]),
@@ -258,7 +277,7 @@ func (s *Store) ListBookmarks(filePath string) ([]model.Bookmark, error) {
 			CreatedAt: asInt64(r[7]),
 		})
 	}
-	return out, nil
+	return out
 }
 
 func (s *Store) DeleteBookmark(id int64) error {
@@ -393,8 +412,27 @@ func (s *Store) ListNotes(filePath string) ([]model.Note, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := make([]model.Note, 0, len(rows.Values))
-	for _, r := range rows.Values {
+	return scanNotes(rows.Values), nil
+}
+
+// ListRecentNotes returns the most recently updated notes across all files.
+func (s *Store) ListRecentNotes(limit int) ([]model.Note, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+	rows, err := s.db.Query(context.Background(), `
+		SELECT id, file_path, title, body, page, chapter, position, created_at, updated_at
+		FROM notes ORDER BY updated_at DESC, id DESC LIMIT ?
+	`, limit)
+	if err != nil {
+		return nil, err
+	}
+	return scanNotes(rows.Values), nil
+}
+
+func scanNotes(vals [][]any) []model.Note {
+	out := make([]model.Note, 0, len(vals))
+	for _, r := range vals {
 		out = append(out, model.Note{
 			ID:        asInt64(r[0]),
 			FilePath:  asString(r[1]),
@@ -407,7 +445,7 @@ func (s *Store) ListNotes(filePath string) ([]model.Note, error) {
 			UpdatedAt: asInt64(r[8]),
 		})
 	}
-	return out, nil
+	return out
 }
 
 func (s *Store) DeleteNote(id int64) error {
@@ -492,6 +530,12 @@ func (s *Store) LoadSettings() (model.AppSettings, error) {
 	}
 	if cfg.ExplorerView == "" {
 		cfg.ExplorerView = "details"
+	}
+	cfg.SuiteMode = model.ParseSuiteMode(string(cfg.SuiteMode))
+	if cfg.VideoVolume < 0 {
+		cfg.VideoVolume = 0
+	} else if cfg.VideoVolume > 1.5 {
+		cfg.VideoVolume = 1.5
 	}
 	if cfg.UIZoom <= 0 {
 		cfg.UIZoom = 1.0

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"image"
 	"image/draw"
@@ -10,19 +12,23 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	mdview "github.com/egoist/mygo/ui/markdown"
 
-	"wannawave/internal/audioplayer"
-	"wannawave/internal/epub"
-	wwmd "wannawave/internal/markdown"
-	"wannawave/internal/model"
-	"wannawave/internal/pdf"
-	"wannawave/internal/store"
-	"wannawave/internal/videoplayer"
+	"ploration/internal/audioplayer"
+	"ploration/internal/epub"
+	"ploration/internal/explorer"
+	wwmd "ploration/internal/markdown"
+	"ploration/internal/model"
+	"ploration/internal/pdf"
+	"ploration/internal/store"
+	"ploration/internal/textdoc"
+	"ploration/internal/videoplayer"
+	"ploration/internal/worddoc"
 )
 
 const (
@@ -46,7 +52,12 @@ type App struct {
 	pendingToast  string
 
 	// Layout & chrome
-	sideDrag    float32
+	suiteMode       model.SuiteMode
+	modeMenuOpen    bool
+	lastModeMedia   map[model.SuiteMode]string
+	modeFolders     map[model.SuiteMode]string
+	modeFolderFiles map[model.SuiteMode][]model.RecentItem
+	sideDrag        float32
 	rightDrag   float32
 	rightTab    int // 0: Outline, 1: Bookmarks, 2: Notes, 3: Queue
 	mobileLeft  bool
@@ -71,7 +82,23 @@ type App struct {
 	loadErr     string
 
 	// Video state
-	video *videoplayer.Player
+	video               *videoplayer.Player
+	vidSiblings         []string
+	vidIdx              int
+	vidAutoNext         bool
+	vidAutoAdvanceFired bool
+	vidListFilter       string
+	vidFullscreen       bool
+	vidControlsHidden   bool
+	vidManualHide       bool
+	vidLastMouseX       float32
+	vidLastMouseY       float32
+	vidLastMouseAt      time.Time
+	vidMenuOpen         bool
+	vidMenuX            float32
+	vidMenuY            float32
+	vidOSD              string
+	vidOSDSeq           atomic.Int64
 
 	// PDF state
 	pdfDoc      *pdf.Document
@@ -87,12 +114,33 @@ type App struct {
 	pdfSelQuote string
 	pdfSelRects []model.HighlightRect
 
+	// Word (.docx/.doc/.odt/.rtf) on-demand preview state
+	wordLoading     bool
+	wordMissingCLI  bool
+	wordCancel      context.CancelFunc
+	wordTempPDF     string
+	wordBinOverride string
+	wordCacheDir    string
+
 	// Markdown state
 	mdDoc     *wwmd.Document
 	mdOpts    mdview.Options
 	mdScroll  ui.ScrollState
 	mdImages  map[string]ui.ImageSource
 	mdImgMu   sync.Mutex
+
+	// Text / Code viewer state
+	textDoc          *textdoc.Document
+	textList         ui.ListState
+	textWrap         bool
+	textHideLineNo   bool
+	textSelLine      int
+	textMatchLines   map[int]bool
+	textEditMode     bool
+	textEditBuf      ui.TextBuffer
+	textDirty        bool
+	textReadOnly     bool
+	textFocusPending bool
 
 	// EPUB state
 	epubBook      *epub.Book
@@ -115,6 +163,13 @@ type App struct {
 	imgScroll   ui.ScrollState
 	imgSiblings []string
 	imgIdx      int
+
+	// Music player UI state
+	audioMiniShown    bool
+	musicFilter       string
+	musicCoverMu sync.Mutex
+	musicCovers  map[string]*ui.Bitmap
+	musicCoverPending map[string]bool
 
 	// Power Reader state (active file)
 	toc           []model.TOCItem
@@ -161,21 +216,29 @@ func newApp(dbPath string) (*App, error) {
 		pdfZoom:    1.0,
 		pdfBmpPage: -1,
 		hlColor:    "yellow",
-		mdImages:   map[string]ui.ImageSource{},
-		epubImages: map[string]*ui.Bitmap{},
+		mdImages:    map[string]ui.ImageSource{},
+		epubImages:  map[string]*ui.Bitmap{},
+		vidAutoNext: true,
 	}
+	var lastSavePath string
+	var lastSaveAt time.Time
 	a.audio = audioplayer.NewManager(func() {
 		a.runOnUI(func() {
 			st := a.audio.State()
 			if st.Track.Path != "" && st.Active {
-				_ = a.store.UpsertRecent(model.RecentItem{
-					Path:      st.Track.Path,
-					Title:     st.Track.Title,
-					MediaType: model.MediaMusic,
-					Position:  st.Position.Seconds(),
-					Duration:  st.Duration.Seconds(),
-				})
-				a.refreshRecents()
+				now := time.Now()
+				if st.Track.Path != lastSavePath || now.Sub(lastSaveAt) >= 2*time.Second {
+					lastSavePath = st.Track.Path
+					lastSaveAt = now
+					_ = a.store.UpsertRecent(model.RecentItem{
+						Path:      st.Track.Path,
+						Title:     st.Track.Title,
+						MediaType: model.MediaMusic,
+						Position:  st.Position.Seconds(),
+						Duration:  st.Duration.Seconds(),
+					})
+					a.refreshRecents()
+				}
 			}
 		})
 	})
@@ -188,10 +251,16 @@ func newApp(dbPath string) (*App, error) {
 		_ = a.audio.LoadQueue(q, 0, true)
 	}
 	a.refreshRecents()
+	savedMode := model.ParseSuiteMode(string(cfg.SuiteMode))
+	a.lastModeMedia = make(map[model.SuiteMode]string)
+	a.modeFolders = make(map[model.SuiteMode]string)
+	a.modeFolderFiles = make(map[model.SuiteMode][]model.RecentItem)
 	if cfg.LastFolder != "" {
 		a.scanFolderFiles(cfg.LastFolder)
 	}
 	a.initExplorer()
+	a.suiteMode = savedMode
+	a.cfg.SuiteMode = savedMode
 	return a, nil
 }
 
@@ -255,7 +324,213 @@ func (a *App) saveSettings() {
 	a.cfg.PlaybackSpeed = st.Speed
 	a.cfg.Shuffle = st.Shuffle
 	a.cfg.Repeat = st.Repeat
+	if a.video != nil {
+		a.cfg.VideoVolume = a.video.State().Volume
+	}
+	if a.suiteMode.Valid() {
+		a.cfg.SuiteMode = a.suiteMode
+	}
 	_ = a.store.SaveSettings(a.cfg)
+}
+
+func (a *App) setVideoVolume(v float64) {
+	v = min(max(v, 0), 1.5)
+	a.cfg.VideoVolume = v
+	if a.video != nil {
+		a.video.SetVolume(v)
+	}
+	a.saveSettings()
+}
+
+// SwitchSuiteMode transitions the Ploration workspace between Files, Wave, Vids, Read, and Lens
+// while keeping background audio playback alive across non-video modes.
+func (a *App) SwitchSuiteMode(mode model.SuiteMode) {
+	mode = model.ParseSuiteMode(string(mode))
+	a.modeMenuOpen = false
+	a.mobileLeft = false
+	a.suiteMode = mode
+	a.cfg.SuiteMode = mode
+
+	switch mode {
+	case model.ModeFiles:
+		a.saveProgress()
+		a.loadErr = ""
+		a.activeType = model.MediaUnknown
+		a.activePath = ""
+		a.activeTitle = ""
+		if tab := a.expTab(); tab != nil {
+			loc := tab.location()
+			if loc.MediaPath != "" {
+				dir := loc.Dir
+				if dir == "" {
+					dir = filepath.Dir(loc.MediaPath)
+				}
+				a.navigateTab(tab, TabLocation{Dir: dir}, false)
+			} else if loc.Dir != "" && !loc.RecentMode {
+				lbl := filepath.Base(loc.Dir)
+				if lbl == "/" || lbl == "." {
+					lbl = loc.Dir
+				}
+				tab.Title = lbl
+			}
+		}
+	case model.ModeWave:
+		if a.activeType != model.MediaMusic {
+			if st := a.audio.State(); st.Active && st.Track.Path != "" {
+				_ = a.OpenPath(st.Track.Path)
+			} else if p := a.lastModeMedia[model.ModeWave]; p != "" {
+				if _, err := os.Stat(p); err == nil {
+					_ = a.OpenPath(p)
+				} else {
+					a.clearActiveMediaForModeHome()
+				}
+			} else {
+				a.clearActiveMediaForModeHome()
+			}
+		}
+	default:
+		if !mode.MatchesMediaType(a.activeType) {
+			if p := a.lastModeMedia[mode]; p != "" {
+				if _, err := os.Stat(p); err == nil {
+					_ = a.OpenPath(p)
+				} else {
+					a.clearActiveMediaForModeHome()
+				}
+			} else {
+				a.clearActiveMediaForModeHome()
+			}
+		}
+	}
+	a.saveSettings()
+}
+
+func (a *App) clearActiveMediaForModeHome() {
+	a.saveProgress()
+	a.closeActiveMedia()
+	a.loadErr = ""
+	a.activeType = model.MediaUnknown
+	a.activePath = ""
+	a.activeTitle = ""
+	if tab := a.expTab(); tab != nil {
+		loc := tab.location()
+		if loc.MediaPath != "" {
+			dir := loc.Dir
+			if dir == "" {
+				dir = filepath.Dir(loc.MediaPath)
+			}
+			tab.History[tab.HistIdx] = TabLocation{Dir: dir}
+			tab.Title = a.suiteMode.FullTitle()
+		}
+	}
+}
+
+func (a *App) recentItemsForMode(mode model.SuiteMode) []model.RecentItem {
+	if a.store == nil {
+		return nil
+	}
+	all, err := a.store.ListRecents("", "", 200)
+	if err != nil {
+		return nil
+	}
+	if mode == model.ModeFiles {
+		return all
+	}
+	out := make([]model.RecentItem, 0, len(all))
+	for _, it := range all {
+		if mode.MatchesMediaType(it.MediaType) {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
+func (a *App) quickPlacePath(kind string) string {
+	if a.exp == nil {
+		return ""
+	}
+	for _, qp := range a.exp.QuickPlaces {
+		if qp.Kind == kind {
+			return qp.Path
+		}
+	}
+	return ""
+}
+
+// openFolderInCurrentMode scans a directory strictly for media matching the active
+// Ploration Suite without leaving or switching suites.
+func (a *App) openFolderInCurrentMode(dir string) {
+	mode := a.suiteMode
+	if mode == model.ModeFiles {
+		a.openFolder(dir)
+		if a.exp != nil {
+			a.OpenExplorerDir(dir)
+		}
+		return
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		abs = dir
+	}
+	entries, err := os.ReadDir(abs)
+	if err != nil {
+		a.toast("Cannot open folder: " + err.Error())
+		return
+	}
+	var items []model.RecentItem
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		p := filepath.Join(abs, e.Name())
+		mt := model.MediaTypeForExt(p)
+		if !mode.MatchesMediaType(mt) {
+			continue
+		}
+		title := strings.TrimSuffix(e.Name(), filepath.Ext(e.Name()))
+		var sz int64
+		if info, err := e.Info(); err == nil && info != nil {
+			sz = info.Size()
+		}
+		items = append(items, model.RecentItem{
+			Path:      p,
+			Title:     title,
+			MediaType: mt,
+			FileSize:  sz,
+		})
+	}
+	a.modeFolders[mode] = abs
+	a.modeFolderFiles[mode] = items
+	a.clearActiveMediaForModeHome()
+	a.toast(fmt.Sprintf("%s: %s (%d items)", mode.FullTitle(), filepath.Base(abs), len(items)))
+}
+
+func (a *App) modeDisplayItems(mode model.SuiteMode) []model.RecentItem {
+	recents := a.recentItemsForMode(mode)
+	folderItems := a.modeFolderFiles[mode]
+	if len(folderItems) == 0 {
+		return recents
+	}
+	byPath := make(map[string]model.RecentItem, len(recents))
+	for _, r := range recents {
+		byPath[filepath.Clean(r.Path)] = r
+	}
+	seen := make(map[string]bool, len(folderItems)+len(recents))
+	out := make([]model.RecentItem, 0, len(folderItems)+len(recents))
+	for _, fi := range folderItems {
+		k := filepath.Clean(fi.Path)
+		seen[k] = true
+		if r, ok := byPath[k]; ok {
+			out = append(out, r)
+		} else {
+			out = append(out, fi)
+		}
+	}
+	for _, r := range recents {
+		if !seen[filepath.Clean(r.Path)] {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 func (a *App) refreshRecents() {
@@ -337,10 +612,61 @@ func (a *App) toggleRightSidebar() {
 	a.saveSettings()
 }
 
+func (a *App) openPDFBackingDoc(origPath, pdfPath string, mt model.MediaType, hasPrev bool, prev model.RecentItem) error {
+	doc, err := pdf.Open(pdfPath, "")
+	if err != nil {
+		return err
+	}
+	a.pdfDoc = doc
+	title := strings.TrimSuffix(filepath.Base(origPath), filepath.Ext(origPath))
+	if mt == model.MediaPDF && doc.Title != "" {
+		title = doc.Title
+	}
+	a.activeTitle = title
+	a.toc = doc.TOC
+	a.pdfPage = 0
+	if hasPrev && prev.Page > 0 && prev.Page < doc.PageCount {
+		a.pdfPage = prev.Page
+	}
+	a.pdfZoom = 1.0
+	a.renderCurrentPDFPage(760)
+	_ = a.store.UpsertRecent(model.RecentItem{
+		Path:       origPath,
+		Title:      title,
+		MediaType:  mt,
+		Page:       a.pdfPage,
+		TotalPages: doc.PageCount,
+	})
+	a.refreshRecents()
+	return nil
+}
+
 func (a *App) closeActiveMedia() {
 	if a.video != nil {
 		a.video.Close()
 		a.video = nil
+	}
+	a.vidSiblings = nil
+	a.vidIdx = 0
+	a.vidAutoAdvanceFired = false
+	a.vidMenuOpen = false
+	if a.vidFullscreen {
+		a.vidFullscreen = false
+		if a.win != nil {
+			a.win.SetFullScreen(false)
+		}
+	}
+	a.vidControlsHidden = false
+	a.vidManualHide = false
+	if a.wordCancel != nil {
+		a.wordCancel()
+		a.wordCancel = nil
+	}
+	a.wordLoading = false
+	a.wordMissingCLI = false
+	if a.wordTempPDF != "" {
+		_ = os.Remove(a.wordTempPDF)
+		a.wordTempPDF = ""
 	}
 	if a.pdfDoc != nil {
 		a.pdfDoc.Close()
@@ -354,6 +680,16 @@ func (a *App) closeActiveMedia() {
 	a.mdImgMu.Lock()
 	a.mdImages = map[string]ui.ImageSource{}
 	a.mdImgMu.Unlock()
+
+	a.textDoc = nil
+	a.textList = ui.ListState{}
+	a.textSelLine = -1
+	a.textMatchLines = nil
+	a.textEditMode = false
+	a.textDirty = false
+	a.textReadOnly = false
+	a.textFocusPending = false
+	a.textEditBuf.Set("")
 
 	a.epubBook = nil
 	a.epubImages = map[string]*ui.Bitmap{}
@@ -391,9 +727,14 @@ func (a *App) saveProgress() {
 		if st.Active && st.Track.Path != "" {
 			_ = a.store.UpdateProgress(st.Track.Path, st.Position.Seconds(), st.Duration.Seconds(), 0, 0, 0)
 		}
-	case model.MediaPDF:
+	case model.MediaPDF, model.MediaWord:
 		if a.pdfDoc != nil {
 			_ = a.store.UpdateProgress(a.activePath, 0, 0, a.pdfPage, a.pdfDoc.PageCount, 0)
+		}
+	case model.MediaText:
+		if a.textDoc != nil && len(a.textDoc.Lines) > 0 {
+			topLine, _ := a.textList.Visible()
+			_ = a.store.UpdateProgress(a.activePath, 0, 0, topLine, len(a.textDoc.Lines), 0)
 		}
 	case model.MediaMarkdown:
 		ratio := float64(0)
@@ -419,23 +760,37 @@ func (a *App) OpenPath(path string) error {
 	}
 	info, err := os.Stat(path)
 	if err == nil && info.IsDir() {
+		if a.suiteMode != model.ModeFiles {
+			a.openFolderInCurrentMode(path)
+			return nil
+		}
 		a.openFolder(path)
 		if a.exp != nil {
 			a.OpenExplorerDir(path)
 		}
 		return nil
 	}
-	if a.exp != nil {
+	if err == nil && a.exp != nil && a.suiteMode == model.ModeFiles && explorer.IsArchiveExt(path) {
+		a.OpenExplorerDir(explorer.JoinArchivePath(path, ""))
+		return nil
+	}
+	if a.exp != nil && a.suiteMode == model.ModeFiles {
 		if tab := a.expTab(); tab != nil {
 			cur := tab.location()
 			if cur.MediaPath != path {
+				tabDir := filepath.Dir(path)
+				if _, _, isArc := explorer.SplitArchivePath(path); isArc {
+					if parent, ok := explorer.ParentDir(path); ok {
+						tabDir = parent
+					}
+				}
 				tab.History = append(tab.History[:tab.HistIdx+1], TabLocation{
-					Dir:       filepath.Dir(path),
+					Dir:       tabDir,
 					MediaPath: path,
 				})
 				tab.HistIdx = len(tab.History) - 1
 			}
-			tab.Title = filepath.Base(path)
+			tab.Title = explorer.DisplayDirTitle(path)
 		}
 	}
 	return a.openMediaFile(path)
@@ -443,6 +798,29 @@ func (a *App) OpenPath(path string) error {
 
 func (a *App) openMediaFile(path string) error {
 	a.saveProgress()
+
+	origPath := path
+	isVirtualArc := false
+	if arcFile, _, isArc := explorer.SplitArchivePath(path); isArc {
+		isVirtualArc = true
+		mat, err := explorer.MaterializeArchiveEntryWithPassword(path, "", a.archivePasswordFor(arcFile))
+		if err != nil {
+			a.loadErr = err.Error()
+			a.activePath = origPath
+			a.activeTitle = explorer.DisplayDirTitle(origPath)
+			a.activeType = model.MediaTypeForExt(origPath)
+			if errors.Is(err, explorer.ErrArchivePasswordRequired) || errors.Is(err, explorer.ErrWrongArchivePassword) {
+				if errors.Is(err, explorer.ErrWrongArchivePassword) {
+					a.clearArchivePassword(arcFile)
+				}
+				retryPath := origPath
+				a.promptArchivePassword(arcFile, func() { _ = a.OpenPath(retryPath) })
+			}
+			a.toast(err.Error())
+			return err
+		}
+		path = mat
+	}
 
 	mt, err := model.DetectMediaType(path)
 	if err != nil {
@@ -465,29 +843,37 @@ func (a *App) openMediaFile(path string) error {
 	// Music plays in the persistent manager; opening a music track switches view to Music without tearing down other state unnecessarily,
 	// while opening Video auto-pauses Music.
 	if mt == model.MediaMusic {
-		if err := a.audio.OpenTrack(abs, true, false); err != nil {
-			a.loadErr = err.Error()
-			a.toast(err.Error())
-			return err
+		cur := a.audio.State()
+		alreadyLoaded := cur.Active && cur.Track.Path != "" && filepath.Clean(cur.Track.Path) == filepath.Clean(abs)
+		if !alreadyLoaded {
+			if err := a.audio.OpenTrack(abs, true, false); err != nil {
+				a.loadErr = err.Error()
+				a.toast(err.Error())
+				return err
+			}
+			if hasPrev && prev.Position > 2 && prev.Position < prev.Duration-2 {
+				a.audio.Seek(time.Duration(prev.Position * float64(time.Second)))
+			}
 		}
+		a.audioMiniShown = true
 		a.closeActiveMedia()
 		a.loadErr = ""
 		a.activeType = model.MediaMusic
 		a.activePath = abs
+		a.lastModeMedia[model.ModeWave] = abs
 		st := a.audio.State()
 		a.activeTitle = st.Track.Title
-		if hasPrev && prev.Position > 2 && prev.Position < prev.Duration-2 {
-			a.audio.Seek(time.Duration(prev.Position * float64(time.Second)))
+		if !alreadyLoaded {
+			_ = a.store.SaveQueue(st.Queue)
+			_ = a.store.UpsertRecent(model.RecentItem{
+				Path:      abs,
+				Title:     a.activeTitle,
+				MediaType: model.MediaMusic,
+				Duration:  st.Duration.Seconds(),
+			})
+			a.refreshRecents()
 		}
-		_ = a.store.SaveQueue(st.Queue)
-		_ = a.store.UpsertRecent(model.RecentItem{
-			Path:      abs,
-			Title:     a.activeTitle,
-			MediaType: model.MediaMusic,
-			Duration:  st.Duration.Seconds(),
-		})
 		a.loadAnnotations(abs)
-		a.refreshRecents()
 		a.mobileLeft = false
 		if a.rightTab == 4 {
 			a.rightTab = 3
@@ -499,6 +885,7 @@ func (a *App) openMediaFile(path string) error {
 	a.loadErr = ""
 	a.activeType = mt
 	a.activePath = abs
+	a.lastModeMedia[model.SuiteModeForMediaType(mt)] = abs
 	a.activeTitle = strings.TrimSuffix(filepath.Base(abs), filepath.Ext(abs))
 
 	switch mt {
@@ -516,10 +903,20 @@ func (a *App) openMediaFile(path string) error {
 			return err
 		}
 		a.video = vp
-		a.video.SetVolume(a.cfg.MusicVolume)
+		a.video.SetVolume(a.cfg.VideoVolume)
 		a.video.SetSpeed(a.cfg.PlaybackSpeed)
 		if hasPrev && prev.Position > 3 && (prev.Duration == 0 || prev.Position < prev.Duration-3) {
 			a.video.Seek(time.Duration(prev.Position * float64(time.Second)))
+		}
+		a.scanVideoSiblings(abs)
+		a.vidAutoAdvanceFired = false
+		a.vidMenuOpen = false
+		if a.rightTab != 5 && a.rightTab != 6 && a.rightTab != 7 && a.rightTab != 1 && a.rightTab != 2 {
+			if len(a.vidSiblings) > 1 {
+				a.rightTab = 5
+			} else {
+				a.rightTab = 6
+			}
 		}
 		_ = a.store.UpsertRecent(model.RecentItem{
 			Path:      abs,
@@ -528,28 +925,61 @@ func (a *App) openMediaFile(path string) error {
 		})
 
 	case model.MediaPDF:
-		doc, err := pdf.Open(abs, "")
-		if err != nil {
+		if err := a.openPDFBackingDoc(abs, abs, model.MediaPDF, hasPrev, prev); err != nil {
 			a.loadErr = err.Error()
 			a.toast(err.Error())
 			return err
 		}
-		a.pdfDoc = doc
-		a.activeTitle = doc.Title
-		a.toc = doc.TOC
-		a.pdfPage = 0
-		if hasPrev && prev.Page > 0 && prev.Page < doc.PageCount {
-			a.pdfPage = prev.Page
+
+	case model.MediaWord:
+		a.activeTitle = strings.TrimSuffix(filepath.Base(abs), filepath.Ext(abs))
+		if cached, ok := worddoc.CachedPDF(abs, a.wordCacheDir, false); ok {
+			if err := a.openPDFBackingDoc(abs, cached, model.MediaWord, hasPrev, prev); err == nil {
+				return nil
+			}
 		}
-		a.pdfZoom = 1.0
-		a.renderCurrentPDFPage(760)
-		_ = a.store.UpsertRecent(model.RecentItem{
-			Path:       abs,
-			Title:      doc.Title,
-			MediaType:  model.MediaPDF,
-			Page:       a.pdfPage,
-			TotalPages: doc.PageCount,
-		})
+		bin, err := worddoc.FindBinary(a.wordBinOverride)
+		if err != nil {
+			a.wordMissingCLI = true
+			return nil
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		a.wordCancel = cancel
+		a.wordLoading = true
+		cacheDir := a.wordCacheDir
+		go func(srcPath, cliBin, cDir string, hasP bool, p model.RecentItem) {
+			res, convErr := worddoc.ConvertToPDF(ctx, worddoc.ConvertOptions{
+				SrcPath:  srcPath,
+				BinPath:  cliBin,
+				CacheDir: cDir,
+			})
+			a.runOnUI(func() {
+				if a.activePath != srcPath || a.activeType != model.MediaWord {
+					if res.Temporary && res.PDFPath != "" {
+						_ = os.Remove(res.PDFPath)
+					}
+					return
+				}
+				a.wordLoading = false
+				a.wordCancel = nil
+				if convErr != nil {
+					if errors.Is(convErr, worddoc.ErrCLIMissing) {
+						a.wordMissingCLI = true
+						return
+					}
+					a.loadErr = convErr.Error()
+					a.toast(convErr.Error())
+					return
+				}
+				if res.Temporary {
+					a.wordTempPDF = res.PDFPath
+				}
+				if err := a.openPDFBackingDoc(srcPath, res.PDFPath, model.MediaWord, hasP, p); err != nil {
+					a.loadErr = err.Error()
+					a.toast(err.Error())
+				}
+			})
+		}(abs, bin, cacheDir, hasPrev, prev)
 
 	case model.MediaMarkdown:
 		doc, err := wwmd.Load(abs)
@@ -589,6 +1019,39 @@ func (a *App) openMediaFile(path string) error {
 			Path:      abs,
 			Title:     doc.Title,
 			MediaType: model.MediaMarkdown,
+		})
+
+	case model.MediaText:
+		doc, err := textdoc.Load(abs)
+		if err != nil {
+			a.loadErr = err.Error()
+			a.toast(err.Error())
+			return err
+		}
+		a.textDoc = doc
+		a.textList = ui.ListState{}
+		a.textSelLine = -1
+		a.textMatchLines = nil
+		a.textEditMode = false
+		a.textDirty = false
+		a.textReadOnly = isVirtualArc
+		a.textFocusPending = false
+		a.textEditBuf.Set(doc.Raw)
+		a.activeTitle = doc.Title
+		a.toc = doc.TOC
+		resumeLine := 0
+		if hasPrev && prev.Page > 0 && prev.Page < len(doc.Lines) {
+			resumeLine = prev.Page
+			a.textSelLine = resumeLine
+			a.textList.ScrollTo(resumeLine, ui.Start)
+		}
+		_ = a.store.UpsertRecent(model.RecentItem{
+			Path:       abs,
+			Title:      doc.Title,
+			MediaType:  model.MediaText,
+			Page:       resumeLine,
+			TotalPages: len(doc.Lines),
+			FileSize:   doc.TotalBytes,
 		})
 
 	case model.MediaEPUB:
@@ -805,7 +1268,7 @@ func (a *App) addCurrentBookmark() {
 		MediaType: a.activeType,
 	}
 	switch a.activeType {
-	case model.MediaPDF:
+	case model.MediaPDF, model.MediaWord:
 		bm.Page = a.pdfPage
 		bm.Title = fmt.Sprintf("Page %d", a.pdfPage+1)
 	case model.MediaEPUB:
@@ -823,6 +1286,14 @@ func (a *App) addCurrentBookmark() {
 			bm.Position = float64(a.mdScroll.Y / a.mdScroll.MaxY)
 		}
 		bm.Title = fmt.Sprintf("Position %d%%", int(bm.Position*100))
+	case model.MediaText:
+		line := max(a.textSelLine, 0)
+		if a.textDoc != nil && len(a.textDoc.Lines) > 0 && a.textSelLine < 0 {
+			top, _ := a.textList.Visible()
+			line = top
+		}
+		bm.Page = line
+		bm.Title = fmt.Sprintf("Line %d", line+1)
 	case model.MediaVideo:
 		if a.video != nil {
 			pos := a.video.State().Position
@@ -850,13 +1321,13 @@ func (a *App) saveSelectionHighlight(note string) {
 		return
 	}
 	switch a.activeType {
-	case model.MediaPDF:
+	case model.MediaPDF, model.MediaWord:
 		if a.pdfSelLen <= 0 || len(a.pdfSelRects) == 0 {
 			return
 		}
 		_, err := a.store.AddHighlight(model.Highlight{
 			FilePath:  a.activePath,
-			MediaType: model.MediaPDF,
+			MediaType: a.activeType,
 			Page:      a.pdfPage,
 			CharStart: a.pdfSelStart,
 			CharLen:   a.pdfSelLen,
@@ -896,13 +1367,22 @@ func (a *App) saveDraftNote() {
 	if a.activePath == "" || strings.TrimSpace(a.noteBodyBuf) == "" {
 		return
 	}
+	pageVal := a.pdfPage
+	if a.activeType == model.MediaText {
+		pageVal = max(a.textSelLine, 0)
+		if a.textDoc != nil && a.textSelLine < 0 {
+			pageVal, _ = a.textList.Visible()
+		}
+	}
 	title := strings.TrimSpace(a.noteTitleBuf)
 	if title == "" {
 		switch a.activeType {
-		case model.MediaPDF:
+		case model.MediaPDF, model.MediaWord:
 			title = fmt.Sprintf("Page %d Note", a.pdfPage+1)
 		case model.MediaEPUB:
 			title = fmt.Sprintf("Chapter %d Note", a.epubChapter+1)
+		case model.MediaText:
+			title = fmt.Sprintf("Line %d Note", pageVal+1)
 		default:
 			title = "Note"
 		}
@@ -918,7 +1398,7 @@ func (a *App) saveDraftNote() {
 		FilePath: a.activePath,
 		Title:    title,
 		Body:     strings.TrimSpace(a.noteBodyBuf),
-		Page:     a.pdfPage,
+		Page:     pageVal,
 		Chapter:  a.epubChapter,
 		Position: pos,
 	})
@@ -936,6 +1416,7 @@ func (a *App) runSearch() {
 	q := strings.TrimSpace(a.searchQ)
 	if q == "" {
 		a.searchMatches = nil
+		a.textMatchLines = nil
 		a.lastSearchQ = ""
 		a.searchIdx = 0
 		return
@@ -945,8 +1426,9 @@ func (a *App) runSearch() {
 	}
 	a.lastSearchQ = q
 	a.searchIdx = 0
+	a.textMatchLines = nil
 	switch a.activeType {
-	case model.MediaPDF:
+	case model.MediaPDF, model.MediaWord:
 		if a.pdfDoc != nil {
 			matches, err := a.pdfDoc.Search(q)
 			if err == nil {
@@ -960,6 +1442,14 @@ func (a *App) runSearch() {
 	case model.MediaMarkdown:
 		if a.mdDoc != nil {
 			a.searchMatches = a.mdDoc.Search(q)
+		}
+	case model.MediaText:
+		if a.textDoc != nil {
+			a.searchMatches = a.textDoc.Search(q)
+			a.textMatchLines = make(map[int]bool, len(a.searchMatches))
+			for _, m := range a.searchMatches {
+				a.textMatchLines[m.Page] = true
+			}
 		}
 	default:
 		a.searchMatches = nil
@@ -977,14 +1467,118 @@ func (a *App) jumpToSearchMatch(idx int) {
 	a.searchIdx = idx
 	m := a.searchMatches[idx]
 	switch a.activeType {
-	case model.MediaPDF:
+	case model.MediaPDF, model.MediaWord:
 		a.setPDFPage(m.Page)
 	case model.MediaEPUB:
 		a.setEPUBChapter(m.Chapter)
 	case model.MediaMarkdown:
 		a.mdOpts.Anchor = "#" + wwmd.BlockAnchorName(m.Page)
 		a.mdOpts.AnchorVersion++
+	case model.MediaText:
+		a.setTextLine(m.Page)
 	}
+}
+
+func (a *App) setTextLine(line int) {
+	if a.textDoc == nil || len(a.textDoc.Lines) == 0 {
+		return
+	}
+	line = min(max(line, 0), len(a.textDoc.Lines)-1)
+	a.textSelLine = line
+	a.textList.ScrollTo(line, ui.Center)
+	_ = a.store.UpdateProgress(a.activePath, 0, 0, line, len(a.textDoc.Lines), 0)
+}
+
+func (a *App) toggleTextEditMode() {
+	if a.textDoc == nil {
+		return
+	}
+	if a.textReadOnly {
+		a.toast("Archived files are read-only; extract to edit")
+		return
+	}
+	a.textEditMode = !a.textEditMode
+	if a.textEditMode {
+		if !a.textDirty {
+			a.textEditBuf.Set(a.textDoc.Raw)
+		}
+		a.textFocusPending = true
+	}
+}
+
+func (a *App) revertTextEdits() {
+	if a.textDoc == nil {
+		return
+	}
+	a.textEditBuf.Set(a.textDoc.Raw)
+	a.textDirty = false
+	a.toast("Reverted unsaved changes")
+}
+
+func (a *App) saveTextFile() error {
+	if a.textDoc == nil || a.activePath == "" {
+		return nil
+	}
+	if a.textReadOnly {
+		err := errors.New("cannot overwrite read-only archive entry")
+		a.toast(err.Error())
+		return err
+	}
+	content := a.textEditBuf.String()
+	if a.textDoc.CRLF {
+		content = strings.ReplaceAll(strings.ReplaceAll(content, "\r\n", "\n"), "\n", "\r\n")
+	}
+	perm := os.FileMode(0o644)
+	if info, err := os.Stat(a.activePath); err == nil {
+		perm = info.Mode().Perm()
+	}
+	dir := filepath.Dir(a.activePath)
+	tmpFile, err := os.CreateTemp(dir, ".ploration-save-*")
+	if err != nil {
+		a.toast("Save failed: " + err.Error())
+		return err
+	}
+	tmpPath := tmpFile.Name()
+	if _, err := tmpFile.WriteString(content); err != nil {
+		_ = tmpFile.Close()
+		_ = os.Remove(tmpPath)
+		a.toast("Save failed: " + err.Error())
+		return err
+	}
+	if err := tmpFile.Chmod(perm); err != nil {
+		_ = tmpFile.Close()
+		_ = os.Remove(tmpPath)
+		a.toast("Save failed: " + err.Error())
+		return err
+	}
+	if err := tmpFile.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		a.toast("Save failed: " + err.Error())
+		return err
+	}
+	if err := os.Rename(tmpPath, a.activePath); err != nil {
+		_ = os.Remove(tmpPath)
+		a.toast("Save failed: " + err.Error())
+		return err
+	}
+
+	reloaded, err := textdoc.Load(a.activePath)
+	if err == nil {
+		a.textDoc = reloaded
+		a.toc = reloaded.TOC
+		a.textEditBuf.Set(reloaded.Raw)
+		_ = a.store.UpsertRecent(model.RecentItem{
+			Path:       a.activePath,
+			Title:      reloaded.Title,
+			MediaType:  model.MediaText,
+			Page:       max(a.textSelLine, 0),
+			TotalPages: len(reloaded.Lines),
+			FileSize:   reloaded.TotalBytes,
+		})
+	}
+	a.textDirty = false
+	a.toast("Saved " + filepath.Base(a.activePath))
+	return nil
 }
 
 func (a *App) setPDFPage(page int) {
@@ -1063,17 +1657,197 @@ func (a *App) setEPUBChapter(ch int) {
 	}
 }
 
-func (a *App) openDialogFile() {
+func (a *App) musicCoverFor(path string) *ui.Bitmap {
+	if path == "" {
+		return nil
+	}
+	a.musicCoverMu.Lock()
+	if a.musicCovers == nil {
+		a.musicCovers = make(map[string]*ui.Bitmap)
+		a.musicCoverPending = make(map[string]bool)
+	}
+	if bmp, ok := a.musicCovers[path]; ok {
+		a.musicCoverMu.Unlock()
+		return bmp
+	}
+	if a.musicCoverPending[path] {
+		a.musicCoverMu.Unlock()
+		return nil
+	}
+	a.musicCoverPending[path] = true
+	a.musicCoverMu.Unlock()
+
+	go func(p string) {
+		var bmp *ui.Bitmap
+		if data, err := audioplayer.ExtractCoverArt(p); err == nil && len(data) > 0 {
+			if decoded, err := ui.DecodeBitmapScaled(data, 320); err == nil {
+				bmp = decoded
+			}
+		}
+		a.musicCoverMu.Lock()
+		a.musicCovers[p] = bmp
+		delete(a.musicCoverPending, p)
+		a.musicCoverMu.Unlock()
+		a.runOnUI(func() {})
+	}(path)
+	return nil
+}
+
+func (a *App) showVideoOSD(msg string) {
+	seq := a.vidOSDSeq.Add(1)
+	a.vidOSD = msg
+	go func(s int64) {
+		time.Sleep(1300 * time.Millisecond)
+		a.runOnUI(func() {
+			if a.vidOSDSeq.Load() == s {
+				a.vidOSD = ""
+			}
+		})
+	}(seq)
+}
+
+func (a *App) toggleVideoFullscreen() {
+	a.vidFullscreen = !a.vidFullscreen
+	a.vidControlsHidden = false
+	a.vidManualHide = false
+	a.vidLastMouseAt = time.Now()
+	if a.win != nil {
+		a.win.SetFullScreen(a.vidFullscreen)
+	}
+	if a.vidFullscreen {
+		a.showVideoOSD("Fullscreen Theater (Esc to exit)")
+	} else {
+		a.showVideoOSD("Windowed Mode")
+	}
+}
+
+func (a *App) scanVideoSiblings(abs string) {
+	dir := filepath.Dir(abs)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		a.vidSiblings = []string{abs}
+		a.vidIdx = 0
+		return
+	}
+	var vids []string
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		p := filepath.Join(dir, e.Name())
+		if model.MediaTypeForExt(p) == model.MediaVideo {
+			vids = append(vids, p)
+		}
+	}
+	slices.SortFunc(vids, func(x, y string) int {
+		return strings.Compare(strings.ToLower(x), strings.ToLower(y))
+	})
+	idx := 0
+	clean := filepath.Clean(abs)
+	for i, p := range vids {
+		if filepath.Clean(p) == clean {
+			idx = i
+			break
+		}
+	}
+	if len(vids) == 0 {
+		vids = []string{abs}
+	}
+	a.vidSiblings = vids
+	a.vidIdx = idx
+}
+
+func (a *App) stepVideo(delta int) {
+	if len(a.vidSiblings) <= 1 {
+		return
+	}
+	n := len(a.vidSiblings)
+	next := (a.vidIdx + delta%n + n) % n
+	target := a.vidSiblings[next]
+	if target != "" {
+		_ = a.OpenPath(target)
+	}
+}
+
+func (a *App) loadSubtitleDialog() {
+	if a.video == nil {
+		return
+	}
 	go func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 			Parent: a.win,
-			Title:  "Open Media or Document",
+			Title:  "Load Subtitle File",
 			Filters: []mygo.FileFilter{
-				{Name: "All Supported", Extensions: []string{"mp4", "mkv", "webm", "mov", "avi", "mp3", "flac", "ogg", "wav", "m4a", "aac", "pdf", "md", "markdown", "epub"}},
-				{Name: "Video", Extensions: []string{"mp4", "mkv", "webm", "mov", "avi", "m4v"}},
-				{Name: "Music", Extensions: []string{"mp3", "flac", "ogg", "wav", "m4a", "aac"}},
-				{Name: "Documents & Books", Extensions: []string{"pdf", "epub", "md", "markdown"}},
+				{Name: "Subtitles", Extensions: []string{"srt", "ass", "ssa", "vtt", "sub", "idx"}},
 			},
+		})
+		if err != nil || len(paths) == 0 {
+			return
+		}
+		a.runOnUI(func() {
+			if a.video == nil {
+				return
+			}
+			if err := a.video.AddSubtitle(paths[0]); err != nil {
+				a.toast("Subtitle load failed: " + err.Error())
+				return
+			}
+			a.showVideoOSD("Subtitle loaded: " + filepath.Base(paths[0]))
+		})
+	}()
+}
+
+func (a *App) captureVideoSnapshot() {
+	if a.video == nil {
+		return
+	}
+	dir := filepath.Dir(a.activePath)
+	if home, err := os.UserHomeDir(); err == nil {
+		pics := filepath.Join(home, "Pictures")
+		if info, err := os.Stat(pics); err == nil && info.IsDir() {
+			dir = pics
+		}
+	}
+	base := strings.TrimSuffix(filepath.Base(a.activePath), filepath.Ext(a.activePath))
+	if base == "" {
+		base = "ploration-video"
+	}
+	dst := filepath.Join(dir, fmt.Sprintf("%s_%s.png", base, time.Now().Format("20060102_150405")))
+	if err := a.video.Screenshot(dst); err != nil {
+		a.toast("Snapshot failed: " + err.Error())
+		return
+	}
+	a.showVideoOSD("Snapshot saved: " + filepath.Base(dst))
+	a.toast("Saved snapshot to " + dst)
+}
+
+func (a *App) openDialogFile() {
+	mode := a.suiteMode
+	var filters []mygo.FileFilter
+	switch mode {
+	case model.ModeWave:
+		filters = []mygo.FileFilter{{Name: "Music", Extensions: []string{"mp3", "flac", "ogg", "oga", "wav", "m4a", "aac", "opus"}}}
+	case model.ModeVids:
+		filters = []mygo.FileFilter{{Name: "Video", Extensions: []string{"mp4", "mkv", "webm", "mov", "avi", "m4v", "ts"}}}
+	case model.ModeRead:
+		filters = []mygo.FileFilter{{Name: "Documents & Code", Extensions: []string{"pdf", "docx", "doc", "odt", "rtf", "epub", "md", "markdown", "txt", "log", "json", "yaml", "yml", "toml", "go", "py", "js", "ts", "tsx", "rs", "c", "cpp", "h", "sql", "sh"}}}
+	case model.ModeLens:
+		filters = []mygo.FileFilter{{Name: "Images", Extensions: []string{"png", "jpg", "jpeg", "webp", "gif", "bmp", "tif", "tiff"}}}
+	default:
+		filters = []mygo.FileFilter{
+			{Name: "All Supported", Extensions: []string{"mp4", "mkv", "webm", "mov", "avi", "mp3", "flac", "ogg", "wav", "m4a", "aac", "pdf", "docx", "doc", "odt", "rtf", "md", "markdown", "epub", "txt", "log", "json", "yaml", "yml", "toml", "go", "py", "js", "ts", "tsx", "rs", "c", "cpp", "h", "sql", "sh", "png", "jpg", "jpeg", "webp", "gif", "zip", "tar", "gz", "tgz"}},
+			{Name: "Video", Extensions: []string{"mp4", "mkv", "webm", "mov", "avi", "m4v"}},
+			{Name: "Music", Extensions: []string{"mp3", "flac", "ogg", "wav", "m4a", "aac"}},
+			{Name: "Documents & Code", Extensions: []string{"pdf", "docx", "doc", "odt", "rtf", "epub", "md", "markdown", "txt", "log", "json", "yaml", "yml", "toml", "go", "py", "js", "ts", "tsx", "rs", "c", "cpp", "h", "sql", "sh"}},
+			{Name: "Archives", Extensions: []string{"zip", "tar", "gz", "tgz"}},
+			{Name: "Images", Extensions: []string{"png", "jpg", "jpeg", "webp", "gif"}},
+		}
+	}
+	go func() {
+		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+			Parent:  a.win,
+			Title:   "Open File",
+			Filters: filters,
 		})
 		if err != nil || len(paths) == 0 {
 			return
@@ -1095,6 +1869,10 @@ func (a *App) openDialogFolder() {
 			return
 		}
 		a.runOnUI(func() {
+			if a.suiteMode != model.ModeFiles {
+				a.openFolderInCurrentMode(paths[0])
+				return
+			}
 			a.openFolder(paths[0])
 		})
 	}()

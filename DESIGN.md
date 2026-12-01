@@ -1,4 +1,4 @@
-# WannaWave File Explorer & Media Workspace Design Spec
+# Ploration File Explorer & Media Workspace Design Spec
 
 Reading this as: desktop & mobile file manager with integrated local media/document viewers for technical and everyday computer users, in a crisp Kero-inspired flat surface language, dial `ENERGY 1 / RHYTHM 2 / MOTION 1`.
 

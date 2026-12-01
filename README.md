@@ -1,4 +1,4 @@
-# WannaWave
+# Ploration
 
 A lightweight, pure-Go (zero-cgo, zero-WebView) **1:1 File Explorer** and **all-in-one multimedia & document reader** built with **MyGo Native UI** (`github.com/egoist/mygo`) across Desktop (Linux, macOS, Windows) and Mobile.
 
@@ -24,8 +24,8 @@ go test -race ./...
 PLATFORMS="linux/amd64" ./scripts/build.sh
 
 # Install the generated Debian package locally
-sudo apt-get install -y ./build/linux-amd64/wannawave_*_amd64.deb
-wannawave
+sudo apt-get install -y ./build/linux-amd64/ploration_*_amd64.deb
+ploration
 ```
 
 ## GitHub Actions CI & Releases
@@ -33,4 +33,4 @@ Workflow `.github/workflows/build.yml` runs on push (`main`, `setup/environment`
 1. Runs `go vet` and `go test -race`.
 2. Builds verified `linux/amd64` and `linux/arm64` `.deb` / `.rpm` / `.tar.gz` packages with `libpdfium.so` bundled and **no WebKitGTK dependency**.
 3. Installs the generated `.deb` on `ubuntu-latest` and verifies startup under `xvfb-run`.
-4. Uploads downloadable `.deb` packages under **Actions -> Build & Package WannaWave -> Artifacts** (and attaches them to **GitHub Releases** on `v*` tags or `create_release: true`).
+4. Uploads downloadable `.deb` packages under **Actions -> Build & Package Ploration -> Artifacts** (and attaches them to **GitHub Releases** on `v*` tags or `create_release: true`).

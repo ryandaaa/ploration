@@ -11,6 +11,7 @@ import (
 )
 
 func main() {
+	_ = os.Setenv("LC_NUMERIC", "C")
 	if !mygo.App.RequestSingleInstanceLock() {
 		return
 	}
@@ -18,9 +19,9 @@ func main() {
 	userDir, err := mygo.App.Path(mygo.PathUserData)
 	if err != nil || userDir == "" {
 		cfgDir, _ := os.UserConfigDir()
-		userDir = filepath.Join(cfgDir, "WannaWave")
+		userDir = filepath.Join(cfgDir, "Ploration")
 	}
-	dbPath := filepath.Join(userDir, "wannawave.db")
+	dbPath := filepath.Join(userDir, "ploration.db")
 
 	app, err := newApp(dbPath)
 	if err != nil {
@@ -64,7 +65,7 @@ func main() {
 
 	mygo.App.WhenReady(func() {
 		opts := mygo.WindowOptions{
-			Title:     "WannaWave",
+			Title:     "Ploration",
 			Width:     1180,
 			Height:    760,
 			MinWidth:  360,

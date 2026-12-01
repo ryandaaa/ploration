@@ -4,14 +4,18 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"image/jpeg"
 	"image/png"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"ploration/internal/explorer"
 )
 
 func createExplorerFixture(t *testing.T) (workspace string, subA string, subB string, trashDir string) {
@@ -28,7 +32,7 @@ func createExplorerFixture(t *testing.T) (workspace string, subA string, subB st
 	}
 
 	_ = os.WriteFile(filepath.Join(workspace, ".env.secret"), []byte("SECRET=1"), 0o644)
-	_ = os.WriteFile(filepath.Join(workspace, "notes.md"), []byte("# Explorer Spec\n\nPreview snippet text for WannaWave."), 0o644)
+	_ = os.WriteFile(filepath.Join(workspace, "notes.md"), []byte("# Explorer Spec\n\nPreview snippet text for Ploration."), 0o644)
 	_ = os.WriteFile(filepath.Join(workspace, "plain.txt"), []byte("plain ascii text"), 0o644)
 	_ = os.WriteFile(filepath.Join(subA, "manual.txt"), []byte("inside docs subfolder"), 0o644)
 
@@ -214,9 +218,26 @@ func TestExplorerViewsTabsPreviewAndMediaBack(t *testing.T) {
 		t.Fatalf("Alt+Left did not return from viewer to folder; active=%s", a.activePath)
 	}
 
-	// Non-media file invokes external OS handler; error path handled cleanly
+	// .txt now opens natively in built-in Text/Code viewer, while unknown binary files invoke external OS handler
 	for _, ent := range a.expTab().Entries {
 		if ent.Name == "plain.txt" {
+			a.OpenEntry(ent)
+			break
+		}
+	}
+	tt.Frame()
+	if a.activePath != filepath.Join(workspace, "plain.txt") || !tt.HasText("PLAIN") {
+		t.Fatalf("opening plain.txt inside explorer failed; active=%s", a.activePath)
+	}
+	tt.Key(ui.Alt, ui.KeyLeft)
+	tt.Frame()
+
+	binPath := filepath.Join(workspace, "raw.bin")
+	_ = os.WriteFile(binPath, []byte{0x00, 0x01, 0x02, 0x03}, 0o644)
+	a.RefreshActiveTab()
+	tt.Frame()
+	for _, ent := range a.expTab().Entries {
+		if ent.Name == "raw.bin" {
 			a.OpenEntry(ent)
 			externalErr = fmt.Errorf("no default app")
 			a.OpenEntry(ent)
@@ -225,9 +246,10 @@ func TestExplorerViewsTabsPreviewAndMediaBack(t *testing.T) {
 		}
 	}
 	tt.Frame()
-	if len(openedExternal) != 1 || openedExternal[0] != filepath.Join(workspace, "plain.txt") {
+	if len(openedExternal) != 1 || openedExternal[0] != binPath {
 		t.Fatalf("external open = %+v", openedExternal)
 	}
+	_ = os.Remove(binPath)
 }
 
 func TestExplorerOperationsConflictsUndoZipPropertiesAndMobile(t *testing.T) {
@@ -287,12 +309,12 @@ func TestExplorerOperationsConflictsUndoZipPropertiesAndMobile(t *testing.T) {
 		t.Fatal("renamed.txt missing")
 	}
 	// Ctrl+Z Undo & Ctrl+Y Redo
-	tt.Key(ui.Cmd, 'z')
+	tt.Key(ui.Cmd, ui.KeyZ)
 	tt.Frame()
 	if !tt.HasText("plain.txt") {
 		t.Fatal("Undo did not restore plain.txt")
 	}
-	tt.Key(ui.Cmd, 'y')
+	tt.Key(ui.Cmd, ui.KeyY)
 	tt.Frame()
 	if !tt.HasText("renamed.txt") {
 		t.Fatal("Redo did not restore renamed.txt")
@@ -433,12 +455,12 @@ func TestUIZoomCustomAndHiDPI(t *testing.T) {
 	}
 
 	// Keyboard shortcuts: Ctrl+= zoom in, Ctrl+- zoom out, Ctrl+0 reset
-	tt.Key(ui.Cmd, '=')
+	tt.Key(ui.Cmd, ui.KeyEqual)
 	tt.Frame()
 	if !tt.HasText("110%") {
 		t.Fatalf("Ctrl+= did not zoom to 110%%; texts=%q", tt.Texts())
 	}
-	tt.Key(ui.Cmd, '-')
+	tt.Key(ui.Cmd, ui.KeyMinus)
 	tt.Frame()
 	if !tt.HasText("100%") {
 		t.Fatalf("Ctrl+- did not zoom back to 100%%; texts=%q", tt.Texts())
@@ -665,6 +687,202 @@ func TestMonochromeDropdownAndContextualInspector(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText("Preview") || tt.HasText("TOC") {
 		t.Fatalf("expected right panel to return to Preview on Back; texts=%q", tt.Texts())
+	}
+}
+
+func TestExplorerImageViewerE2E(t *testing.T) {
+	workspace, _, _, _ := createExplorerFixture(t)
+	jpgPath := filepath.Join(workspace, "photo.jpg")
+	img := image.NewRGBA(image.Rect(0, 0, 16, 12))
+	for y := 0; y < 12; y++ {
+		for x := 0; x < 16; x++ {
+			img.Set(x, y, color.RGBA{R: 40, G: 130, B: 220, A: 255})
+		}
+	}
+	f, err := os.Create(jpgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := jpeg.Encode(f, img, &jpeg.Options{Quality: 90}); err != nil {
+		_ = f.Close()
+		t.Fatal(err)
+	}
+	_ = f.Close()
+
+	a := testAppInstance(t)
+	a.OpenExplorerDir(workspace)
+	tt := ui.NewTester(a.view, 1220, 780)
+	tt.Frame()
+
+	// Select cover.png and verify Preview + "Open in New Tab" for media files.
+	if err := tt.Click("cover.png"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("Open in Ploration") || !tt.HasText("Open in New Tab") {
+		t.Fatalf("expected Open in Ploration and Open in New Tab in inspector; texts=%q", tt.Texts())
+	}
+
+	// Open in New Tab -> opens image viewer in a new tab.
+	prevTabs := len(a.exp.Tabs)
+	if err := tt.Click("Open in New Tab"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if len(a.exp.Tabs) != prevTabs+1 {
+		t.Fatalf("expected new tab, got %d tabs (was %d)", len(a.exp.Tabs), prevTabs)
+	}
+	if !tt.HasText("160x120, PNG") || !tt.HasText("1 / 2") {
+		t.Fatalf("expected image viewer metadata and sibling count; texts=%q", tt.Texts())
+	}
+	saveShot(t, tt, "21_image_viewer")
+
+	// Next Image -> photo.jpg (16x12, JPEG).
+	if err := tt.Click("Next Image"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("16x12, JPEG") || !tt.HasText("2 / 2") {
+		t.Fatalf("expected second image metadata; texts=%q", tt.Texts())
+	}
+
+	// Zoom In switches off Fit and updates percentage.
+	if err := tt.Click("Zoom In"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.imgFit || !tt.HasText("125%") {
+		t.Fatalf("expected 125%% zoom after Zoom In, fit=%v texts=%q", a.imgFit, tt.Texts())
+	}
+
+	// Rotate 90° swaps dimensions (16x12 -> 12x16).
+	if err := tt.Click("Rotate 90°"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("12x16, JPEG") {
+		t.Fatalf("expected rotated dimensions 12x16; texts=%q", tt.Texts())
+	}
+}
+
+func TestExplorerChevronPopupE2E(t *testing.T) {
+	workspace, subA, _, _ := createExplorerFixture(t)
+	a := testAppInstance(t)
+	a.OpenExplorerDir(subA)
+	tt := ui.NewTester(a.view, 1220, 780)
+	tt.Frame()
+
+	// Scroll breadcrumb bar right if needed so "Workspace" is visible, then click its chevron.
+	if r, ok := tt.Find("tmp"); ok {
+		tt.Scroll(r.X+r.W/2, r.Y+r.H/2, 400, 0)
+		tt.Frame()
+	}
+	if err := tt.Click("Subfolders of Workspace"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(200 * time.Millisecond)
+	tt.Frame()
+	if !a.exp.ChevOpen || !tt.HasText("Backup") || !tt.HasText("Docs") {
+		t.Fatalf("expected chevron popup with Backup & Docs; open=%v texts=%q", a.exp.ChevOpen, tt.Texts())
+	}
+	saveShot(t, tt, "22_breadcrumb_chevron")
+
+	// Escape closes the chevron popup.
+	tt.Key(0, ui.KeyEscape)
+	tt.Advance(200 * time.Millisecond)
+	tt.Frame()
+	if a.exp.ChevOpen {
+		t.Fatal("expected Escape to close chevron popup")
+	}
+
+	// Reopen and click "Backup" to navigate there.
+	if err := tt.Click("Subfolders of Workspace"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(200 * time.Millisecond)
+	tt.Frame()
+	if err := tt.Click("Backup"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(200 * time.Millisecond)
+	tt.Frame()
+	if cur := a.expTab().location().Dir; cur != filepath.Join(workspace, "Backup") {
+		t.Fatalf("expected navigation to Backup, got %q", cur)
+	}
+
+	// Backup has no subfolders -> clicking its chevron shows "No subfolders".
+	if err := tt.Click("Subfolders of Backup"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(200 * time.Millisecond)
+	tt.Frame()
+	if !tt.HasText("No subfolders") {
+		t.Fatalf("expected 'No subfolders' in empty dir chevron; texts=%q", tt.Texts())
+	}
+}
+
+func TestExplorerDetailsColumnResizeE2E(t *testing.T) {
+	workspace, _, _, _ := createExplorerFixture(t)
+	a := testAppInstance(t)
+	a.OpenExplorerDir(workspace)
+	a.SetTabViewMode(explorer.ViewDetails)
+
+	tt := ui.NewTester(a.view, 1220, 780)
+	tt.Frame()
+
+	dateRect, ok := tt.Find("Date modified")
+	if !ok {
+		t.Fatal("Date modified header not found")
+	}
+	tab := a.expTab()
+	startW := tab.ColWidths[1]
+	// Divider 0 sits immediately to the left of the Date modified header.
+	divX := dateRect.X - 4
+	divY := dateRect.Y + dateRect.H/2
+	tt.Move(divX, divY)
+	tt.Press(divX, divY)
+	tt.Frame()
+	tt.Move(divX-40, divY)
+	tt.Frame()
+	tt.Release(divX-40, divY)
+	tt.Frame()
+
+	if tab.ColWidths[1] <= startW {
+		t.Fatalf("expected Date modified column width to grow when dragging divider left: start=%v got=%v", startW, tab.ColWidths[1])
+	}
+}
+
+func TestExplorerTrashOSAndUndoE2E(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("XDG Trash test runs on Linux")
+	}
+	xdgHome := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", xdgHome)
+
+	workspace, _, _, _ := createExplorerFixture(t)
+	target := filepath.Join(workspace, "plain.txt")
+
+	a := testAppInstance(t)
+	a.OpenExplorerDir(workspace)
+	tab := a.expTab()
+	tab.Selected[target] = true
+	a.DeleteSelection(false)
+
+	if _, err := os.Stat(target); !os.IsNotExist(err) {
+		t.Fatalf("expected %s to be moved to Trash, stat err=%v", target, err)
+	}
+	trashedFile := filepath.Join(xdgHome, "Trash", "files", "plain.txt")
+	if _, err := os.Stat(trashedFile); err != nil {
+		t.Fatalf("expected trashed file at %s: %v", trashedFile, err)
+	}
+	trashInfo := filepath.Join(xdgHome, "Trash", "info", "plain.txt.trashinfo")
+	if _, err := os.Stat(trashInfo); err != nil {
+		t.Fatalf("expected .trashinfo at %s: %v", trashInfo, err)
+	}
+
+	a.UndoLast()
+	if _, err := os.Stat(target); err != nil {
+		t.Fatalf("expected UndoLast to restore %s: %v", target, err)
 	}
 }
 

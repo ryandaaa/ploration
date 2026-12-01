@@ -21,7 +21,7 @@ import (
 	_ "github.com/egoist/mygo/audio/mp4"
 	_ "github.com/egoist/mygo/audio/vorbis"
 
-	"wannawave/internal/model"
+	"ploration/internal/model"
 )
 
 var (
@@ -42,6 +42,8 @@ type State struct {
 	Position       time.Duration
 	Duration       time.Duration
 	Index          int
+	OrderPos       int
+	Order          []int
 	Track          model.QueueItem
 	Queue          []model.QueueItem
 	LastError      string
@@ -69,7 +71,7 @@ type Manager struct {
 }
 
 func NewManager(onChange func()) *Manager {
-	audio.SetLatency(audio.LatencyPlayback)
+	audio.SetLatency(audio.LatencyInteractive)
 	m := &Manager{
 		volume:         0.85,
 		speed:          1.0,
@@ -123,6 +125,8 @@ func (m *Manager) State() State {
 		Speed:          m.speed,
 		PreservesPitch: m.preservesPitch,
 		Index:          m.index,
+		OrderPos:       m.orderPos,
+		Order:          slices.Clone(m.order),
 		Queue:          slices.Clone(m.queue),
 		LastError:      m.lastErr,
 	}

@@ -1,6 +1,7 @@
 package videoplayer
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
@@ -18,6 +19,7 @@ import (
 )
 
 const (
+	mpvFormatString = 1
 	mpvFormatFlag   = 3
 	mpvFormatInt64  = 4
 	mpvFormatDouble = 5
@@ -49,20 +51,21 @@ type mpvEvent struct {
 }
 
 type mpvAPI struct {
-	create                func() uintptr
-	initialize            func(ctx uintptr) int32
-	terminateDestroy      func(ctx uintptr)
-	command               func(ctx uintptr, args **byte) int32
-	setProperty           func(ctx uintptr, name *byte, format int32, data unsafe.Pointer) int32
-	setPropertyString     func(ctx, name, data *byte) int32
-	setPropertyStringRaw  func(ctx uintptr, name, data *byte) int32
-	getProperty           func(ctx uintptr, name *byte, format int32, data unsafe.Pointer) int32
-	waitEvent             func(ctx uintptr, timeout float64) *mpvEvent
-	renderContextCreate   func(res *uintptr, mpv uintptr, params *mpvRenderParam) int32
-	renderContextSetCB    func(ctx uintptr, cb uintptr, cbCtx uintptr)
-	renderContextUpdate   func(ctx uintptr) uint64
-	renderContextRender   func(ctx uintptr, params *mpvRenderParam) int32
-	renderContextFree     func(ctx uintptr)
+	create               func() uintptr
+	initialize           func(ctx uintptr) int32
+	terminateDestroy     func(ctx uintptr)
+	free                 func(data *byte)
+	command              func(ctx uintptr, args **byte) int32
+	setProperty          func(ctx uintptr, name *byte, format int32, data unsafe.Pointer) int32
+	setPropertyString    func(ctx, name, data *byte) int32
+	setPropertyStringRaw func(ctx uintptr, name, data *byte) int32
+	getProperty          func(ctx uintptr, name *byte, format int32, data unsafe.Pointer) int32
+	waitEvent            func(ctx uintptr, timeout float64) *mpvEvent
+	renderContextCreate  func(res *uintptr, mpv uintptr, params *mpvRenderParam) int32
+	renderContextSetCB   func(ctx uintptr, cb uintptr, cbCtx uintptr)
+	renderContextUpdate  func(ctx uintptr) uint64
+	renderContextRender  func(ctx uintptr, params *mpvRenderParam) int32
+	renderContextFree    func(ctx uintptr)
 }
 
 var (
@@ -73,7 +76,7 @@ var (
 
 func mpvCandidates() []string {
 	var paths []string
-	if p := strings.TrimSpace(os.Getenv("WANNAWAVE_MPV_PATH")); p != "" {
+	if p := strings.TrimSpace(os.Getenv("PLORATION_MPV_PATH")); p != "" {
 		paths = append(paths, p)
 	}
 	var names []string
@@ -125,6 +128,7 @@ func loadMPV() (*mpvAPI, error) {
 		purego.RegisterLibFunc(&a.create, lib, "mpv_create")
 		purego.RegisterLibFunc(&a.initialize, lib, "mpv_initialize")
 		purego.RegisterLibFunc(&a.terminateDestroy, lib, "mpv_terminate_destroy")
+		purego.RegisterLibFunc(&a.free, lib, "mpv_free")
 		purego.RegisterLibFunc(&a.command, lib, "mpv_command")
 		purego.RegisterLibFunc(&a.setProperty, lib, "mpv_set_property")
 		purego.RegisterLibFunc(&a.setPropertyStringRaw, lib, "mpv_set_property_string")
@@ -146,27 +150,41 @@ type mpvInstance struct {
 	renderCtx  uintptr
 	bitmap     *ui.Bitmap
 	frameBuf   *image.RGBA
+	postBuf    *image.RGBA
 	pendingImg *image.RGBA
 	frameDirty bool
 	onChange   func()
 
-	mu       sync.Mutex
-	ready    bool
-	playing  bool
-	ended    bool
-	muted    bool
-	volume   float64
-	speed    float64
-	dur      time.Duration
-	pos      time.Duration
-	vidW     int
-	vidH     int
-	errMsg   string
-	closed   bool
-	renderW  int
-	renderH  int
+	mu         sync.Mutex
+	ready      bool
+	playing    bool
+	ended      bool
+	muted      bool
+	volume     float64
+	speed      float64
+	dur        time.Duration
+	pos        time.Duration
+	vidW       int
+	vidH       int
+	rotate     int
+	brightness int
+	contrast   int
+	saturation int
+	gamma      int
+	errMsg     string
+	closed     bool
+	renderW    int
+	renderH    int
+	tracks     []TrackInfo
+	chapters   []ChapterInfo
+	audioID    int
+	subID      int
+	videoCodec string
+	audioCodec string
+	fps        float64
 
 	wakeup   chan struct{}
+	forceCh  chan struct{}
 	stopCh   chan struct{}
 	doneCh   chan struct{}
 	cbHandle uintptr
@@ -194,7 +212,38 @@ var (
 	})
 )
 
+var (
+	cLocaleBytes = []byte("C\x00")
+)
+
+func ensureCNumericLocale() {
+	var libs []string
+	var lcNumeric int32
+	switch runtime.GOOS {
+	case "darwin":
+		libs = []string{"libSystem.B.dylib"}
+		lcNumeric = 4
+	case "windows":
+		libs = []string{"ucrtbase.dll", "msvcrt.dll"}
+		lcNumeric = 4
+	default:
+		libs = []string{"libc.so.6", "libc.so"}
+		lcNumeric = 1
+	}
+	for _, name := range libs {
+		h, err := openSharedLib(name)
+		if err != nil || h == 0 {
+			continue
+		}
+		var setlocale func(category int32, locale *byte) uintptr
+		purego.RegisterLibFunc(&setlocale, h, "setlocale")
+		setlocale(lcNumeric, &cLocaleBytes[0])
+		return
+	}
+}
+
 func openMPV(path string, headlessAudio bool, onChange func()) (*mpvInstance, error) {
+	ensureCNumericLocale()
 	a, err := loadMPV()
 	if err != nil {
 		return nil, err
@@ -217,6 +266,8 @@ func openMPV(path string, headlessAudio bool, onChange func()) (*mpvInstance, er
 	}
 	setStr("hwdec", "auto-safe")
 	setStr("keep-open", "yes")
+	setStr("sub-auto", "fuzzy")
+	setStr("volume-max", "150")
 	setStr("terminal", "no")
 	setStr("msg-level", "all=error")
 
@@ -247,6 +298,7 @@ func openMPV(path string, headlessAudio bool, onChange func()) (*mpvInstance, er
 		renderW:   960,
 		renderH:   540,
 		wakeup:    make(chan struct{}, 1),
+		forceCh:   make(chan struct{}, 1),
 		stopCh:    make(chan struct{}),
 		doneCh:    make(chan struct{}),
 	}
@@ -299,6 +351,40 @@ func (m *mpvInstance) setDouble(name string, v float64) {
 	m.api.setProperty(m.handle, &k[0], mpvFormatDouble, unsafe.Pointer(&v))
 }
 
+func (m *mpvInstance) setInt64(name string, v int64) {
+	k := cstr(name)
+	m.api.setProperty(m.handle, &k[0], mpvFormatInt64, unsafe.Pointer(&v))
+}
+
+func (m *mpvInstance) setString(name, v string) {
+	k := cstr(name)
+	val := cstr(v)
+	m.api.setPropertyStringRaw(m.handle, &k[0], &val[0])
+}
+
+func (m *mpvInstance) getString(name string) (string, bool) {
+	var ptr *byte
+	k := cstr(name)
+	if m.api.getProperty(m.handle, &k[0], mpvFormatString, unsafe.Pointer(&ptr)) < 0 || ptr == nil {
+		return "", false
+	}
+	s := cstrToGo(ptr)
+	m.api.free(ptr)
+	return s, true
+}
+
+func cstrToGo(p *byte) string {
+	if p == nil {
+		return ""
+	}
+	base := unsafe.Pointer(p)
+	n := 0
+	for n < 1<<20 && *(*byte)(unsafe.Add(base, n)) != 0 {
+		n++
+	}
+	return string(unsafe.Slice(p, n))
+}
+
 func (m *mpvInstance) getDouble(name string) (float64, bool) {
 	var out float64
 	k := cstr(name)
@@ -336,43 +422,56 @@ func (m *mpvInstance) loop() {
 		case <-m.stopCh:
 			return
 		case <-m.wakeup:
-			m.renderIfUpdated()
+			m.renderIfUpdated(false)
 			m.drainEvents()
+		case <-m.forceCh:
+			m.renderIfUpdated(true)
 		case <-ticker.C:
-			m.renderIfUpdated()
+			m.renderIfUpdated(false)
 			m.drainEvents()
 			m.pollMetrics()
 		}
 	}
 }
 
-func (m *mpvInstance) renderIfUpdated() {
+func (m *mpvInstance) requestRender() {
+	select {
+	case m.forceCh <- struct{}{}:
+	default:
+	}
+}
+
+func (m *mpvInstance) renderIfUpdated(force bool) {
 	m.mu.Lock()
 	if m.closed || m.renderCtx == 0 {
 		m.mu.Unlock()
 		return
 	}
 	flags := m.api.renderContextUpdate(m.renderCtx)
-	if flags&1 == 0 {
+	if flags&1 == 0 && !force {
 		m.mu.Unlock()
 		return
 	}
 	w, h := m.vidW, m.vidH
 	if w <= 0 || h <= 0 {
-		if dw, ok := m.getInt64("dwidth"); ok && dw > 0 {
+		if dw, ok := m.getInt64("width"); ok && dw > 0 {
 			w = int(dw)
 		}
-		if dh, ok := m.getInt64("dheight"); ok && dh > 0 {
+		if dh, ok := m.getInt64("height"); ok && dh > 0 {
 			h = int(dh)
 		}
 	}
 	if w <= 0 || h <= 0 {
 		w, h = 640, 360
 	}
-	// Cap render target to keep CPU/GPU crisp and lightweight.
+	// Cap render target to keep CPU/GPU crisp and lightweight while matching coded frame dimensions.
 	if w > 1280 {
 		h = max(1, h*1280/w)
 		w = 1280
+	}
+	if h > 1280 {
+		w = max(1, w*1280/h)
+		h = 1280
 	}
 	if m.frameBuf == nil || m.frameBuf.Rect.Dx() != w || m.frameBuf.Rect.Dy() != h {
 		m.frameBuf = image.NewRGBA(image.Rect(0, 0, w, h))
@@ -391,10 +490,16 @@ func (m *mpvInstance) renderIfUpdated() {
 	runtime.KeepAlive(stride)
 	runtime.KeepAlive(m.frameBuf)
 	if rc == 0 {
-		if m.pendingImg == nil || m.pendingImg.Rect.Dx() != w || m.pendingImg.Rect.Dy() != h {
-			m.pendingImg = image.NewRGBA(image.Rect(0, 0, w, h))
+		rot, bri, con, sat, gam := m.rotate, m.brightness, m.contrast, m.saturation, m.gamma
+		processed := applyVideoPostProcessInto(m.postBuf, m.frameBuf, rot, bri, con, sat, gam)
+		if processed != m.frameBuf {
+			m.postBuf = processed
 		}
-		copy(m.pendingImg.Pix, m.frameBuf.Pix)
+		pw, ph := processed.Rect.Dx(), processed.Rect.Dy()
+		if m.pendingImg == nil || m.pendingImg.Rect.Dx() != pw || m.pendingImg.Rect.Dy() != ph {
+			m.pendingImg = image.NewRGBA(image.Rect(0, 0, pw, ph))
+		}
+		copy(m.pendingImg.Pix, processed.Pix)
 		m.frameDirty = true
 		m.ready = true
 	}
@@ -405,7 +510,7 @@ func (m *mpvInstance) renderIfUpdated() {
 	}
 }
 
-// syncBitmap uploads an immutable snapshot of the latest frame into ui.Bitmap on the UI thread.
+// syncBitmap uploads an immutable snapshot of the latest processed frame into ui.Bitmap on the UI thread.
 func (m *mpvInstance) syncBitmap() *ui.Bitmap {
 	m.mu.Lock()
 	var fresh *image.RGBA
@@ -419,6 +524,47 @@ func (m *mpvInstance) syncBitmap() *ui.Bitmap {
 		m.bitmap.Update(fresh)
 	}
 	return m.bitmap
+}
+
+func (m *mpvInstance) setPostParams(rotate, brightness, contrast, saturation, gamma int) {
+	m.mu.Lock()
+	m.rotate = rotate
+	m.brightness = brightness
+	m.contrast = contrast
+	m.saturation = saturation
+	m.gamma = gamma
+	if m.frameBuf != nil {
+		processed := applyVideoPostProcessInto(m.postBuf, m.frameBuf, rotate, brightness, contrast, saturation, gamma)
+		if processed != m.frameBuf {
+			m.postBuf = processed
+		}
+		pw, ph := processed.Rect.Dx(), processed.Rect.Dy()
+		if m.pendingImg == nil || m.pendingImg.Rect.Dx() != pw || m.pendingImg.Rect.Dy() != ph {
+			m.pendingImg = image.NewRGBA(image.Rect(0, 0, pw, ph))
+		}
+		copy(m.pendingImg.Pix, processed.Pix)
+		m.frameDirty = true
+	}
+	cb := m.onChange
+	m.mu.Unlock()
+	if cb != nil {
+		cb()
+	}
+}
+
+func (m *mpvInstance) snapshotRGBA() *image.RGBA {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	src := m.pendingImg
+	if src == nil {
+		src = m.frameBuf
+	}
+	if src == nil {
+		return nil
+	}
+	cp := image.NewRGBA(src.Rect)
+	copy(cp.Pix, src.Pix)
+	return cp
 }
 
 func (m *mpvInstance) drainEvents() {
@@ -442,6 +588,7 @@ func (m *mpvInstance) drainEvents() {
 			if h, ok := m.getInt64("height"); ok {
 				m.vidH = int(h)
 			}
+			m.refreshMetadataLocked()
 			m.mu.Unlock()
 			changed = true
 		case mpvEventEndFile:
@@ -463,6 +610,77 @@ func (m *mpvInstance) drainEvents() {
 	}
 }
 
+func (m *mpvInstance) refreshMetadataLocked() {
+	if raw, ok := m.getString("track-list"); ok && raw != "" {
+		var items []struct {
+			ID       int    `json:"id"`
+			Type     string `json:"type"`
+			Title    string `json:"title"`
+			Lang     string `json:"lang"`
+			Codec    string `json:"codec"`
+			Selected bool   `json:"selected"`
+			External bool   `json:"external"`
+		}
+		if json.Unmarshal([]byte(raw), &items) == nil {
+			tracks := make([]TrackInfo, 0, len(items))
+			aid, sid := 0, 0
+			for _, it := range items {
+				tracks = append(tracks, TrackInfo{
+					ID:       it.ID,
+					Type:     it.Type,
+					Title:    it.Title,
+					Lang:     it.Lang,
+					Codec:    it.Codec,
+					Selected: it.Selected,
+					External: it.External,
+				})
+				if it.Selected {
+					switch it.Type {
+					case "audio":
+						aid = it.ID
+					case "sub":
+						sid = it.ID
+					}
+				}
+			}
+			m.tracks = tracks
+			m.audioID = aid
+			m.subID = sid
+		}
+	}
+	if raw, ok := m.getString("chapter-list"); ok && raw != "" {
+		var chs []struct {
+			Title string  `json:"title"`
+			Time  float64 `json:"time"`
+		}
+		if json.Unmarshal([]byte(raw), &chs) == nil {
+			out := make([]ChapterInfo, 0, len(chs))
+			for i, ch := range chs {
+				title := strings.TrimSpace(ch.Title)
+				if title == "" {
+					title = fmt.Sprintf("Chapter %d", i+1)
+				}
+				out = append(out, ChapterInfo{
+					Title: title,
+					Time:  time.Duration(ch.Time * float64(time.Second)),
+				})
+			}
+			m.chapters = out
+		}
+	}
+	if vc, ok := m.getString("video-codec"); ok {
+		m.videoCodec = vc
+	}
+	if ac, ok := m.getString("audio-codec-name"); ok {
+		m.audioCodec = ac
+	}
+	if fps, ok := m.getDouble("container-fps"); ok && fps > 0 {
+		m.fps = fps
+	} else if fps, ok := m.getDouble("estimated-vf-fps"); ok && fps > 0 {
+		m.fps = fps
+	}
+}
+
 func (m *mpvInstance) pollMetrics() {
 	m.mu.Lock()
 	if m.closed {
@@ -480,6 +698,17 @@ func (m *mpvInstance) pollMetrics() {
 	}
 	if eof, ok := m.getFlag("eof-reached"); ok {
 		m.ended = eof
+	}
+	if m.vidW == 0 && m.vidH == 0 {
+		if w, ok := m.getInt64("width"); ok && w > 0 {
+			m.vidW = int(w)
+		}
+		if h, ok := m.getInt64("height"); ok && h > 0 {
+			m.vidH = int(h)
+		}
+	}
+	if len(m.tracks) == 0 {
+		m.refreshMetadataLocked()
 	}
 	m.mu.Unlock()
 }

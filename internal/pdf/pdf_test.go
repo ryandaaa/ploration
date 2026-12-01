@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"wannawave/internal/model"
+	"ploration/internal/model"
 )
 
 // buildTestPDF generates a valid multi-page searchable PDF with outlines in pure Go.
@@ -32,10 +32,10 @@ func buildTestPDF(t *testing.T, path string) {
 	writeObj(2, "<< /Type /Pages /Kids [4 0 R 6 0 R] /Count 2 >>")
 	writeObj(3, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
 	writeObj(4, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>")
-	c1 := "BT /F1 24 Tf 72 700 Td (WannaWave Page One) Tj 0 -36 Td (Searchable multimedia PDF engine.) Tj ET"
+	c1 := "BT /F1 24 Tf 72 700 Td (Ploration Page One) Tj 0 -36 Td (Searchable multimedia PDF engine.) Tj ET"
 	writeObj(5, fmt.Sprintf("<< /Length %d >>\nstream\n%s\nendstream", len(c1), c1))
 	writeObj(6, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 7 0 R >>")
-	c2 := "BT /F1 24 Tf 72 700 Td (WannaWave Page Two) Tj 0 -36 Td (Highlight and bookmark verification.) Tj ET"
+	c2 := "BT /F1 24 Tf 72 700 Td (Ploration Page Two) Tj 0 -36 Td (Highlight and bookmark verification.) Tj ET"
 	writeObj(7, fmt.Sprintf("<< /Length %d >>\nstream\n%s\nendstream", len(c2), c2))
 	writeObj(8, "<< /Type /Outlines /First 9 0 R /Last 10 0 R /Count 2 >>")
 	writeObj(9, "<< /Title (Section One) /Parent 8 0 R /Next 10 0 R /Dest [4 0 R /Fit] >>")
@@ -102,14 +102,14 @@ func TestPDFHappyPaths(t *testing.T) {
 
 	// Extract text
 	txt, err := doc.ExtractPageText(0)
-	if err != nil || !strings.Contains(txt, "WannaWave Page One") {
+	if err != nil || !strings.Contains(txt, "Ploration Page One") {
 		t.Fatalf("ExtractPageText = %q, err=%v", txt, err)
 	}
 
 	// Search across pages with normalized highlight rects
-	matches, err := doc.Search("WannaWave")
+	matches, err := doc.Search("Ploration")
 	if err != nil || len(matches) != 2 {
-		t.Fatalf("Search('WannaWave') = (%+v, %v)", matches, err)
+		t.Fatalf("Search('Ploration') = (%+v, %v)", matches, err)
 	}
 	if matches[0].Page != 0 || matches[1].Page != 1 || len(matches[0].Rects) == 0 {
 		t.Fatalf("match rects = %+v", matches[0])
@@ -121,7 +121,7 @@ func TestPDFHappyPaths(t *testing.T) {
 
 	// Text selection at normalized position inside match rect
 	cs, cl, quote, selRects, ok := doc.CharRangeAtNormalized(0, r.X+r.W/2, r.Y+r.H/2)
-	if !ok || cl <= 0 || !strings.Contains(quote, "WannaWave") || len(selRects) == 0 {
+	if !ok || cl <= 0 || !strings.Contains(quote, "Ploration") || len(selRects) == 0 {
 		t.Fatalf("CharRangeAtNormalized = (%d, %d, %q, %d, %v)", cs, cl, quote, len(selRects), ok)
 	}
 	q2, r2, err := doc.TextRange(0, cs, cl)

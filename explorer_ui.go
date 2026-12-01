@@ -9,8 +9,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"wannawave/internal/explorer"
-	"wannawave/internal/model"
+	"ploration/internal/explorer"
+	"ploration/internal/model"
 )
 
 func entryIconAndColor(e explorer.Entry, pal *palette) (*ui.SVG, ui.Color) {
@@ -44,7 +44,7 @@ func (a *App) explorerTabBar(c *ui.Context, pal *palette, bar ui.TitleBar, showL
 		leftPad = bar.Left + 8
 	}
 	ui.Row(c).Height(headerH).Shrink(0).Padding(0, 8, 0, leftPad).Gap(6).AlignItems(ui.Center).
-		Background(pal.sidebar).BorderWidth(0, 0, 1, 0).BorderColor(pal.divider).DragWindow().Children(func() {
+		BorderWidth(0, 0, 1, 0).BorderColor(pal.divider).DragWindow().Children(func() {
 		if isMobile {
 			iconButton(c, "mob-left", sidebarIcon, "Navigation & Library", pal, a.mobileLeft, func() {
 				a.mobileLeft = !a.mobileLeft
@@ -53,23 +53,58 @@ func (a *App) explorerTabBar(c *ui.Context, pal *palette, bar ui.TitleBar, showL
 			iconButton(c, "hdr-left", sidebarIcon, "Show Navigation Pane", pal, false, a.toggleSidebar)
 		}
 
-		// Tab strip
-		ui.ScrollHorizontal(c.Key("tab-strip")).Grow(1).MinWidth(0).Scrollbars(false).Children(func() {
-			ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+		if a.suiteMode != model.ModeFiles {
+			ui.Row(c).Grow(1).MinWidth(0).Padding(0, 4).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Icon(c, suiteModeIcon(a.suiteMode)).Size(14, 14).TextColor(pal.accent).Shrink(0)
+				if a.activeTitle != "" {
+					ui.Text(c, a.activeTitle).FontSize(12.5).FontWeight(600).TextColor(pal.text).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+					libBtn := ui.ButtonBase(c.Key("mode-back-lib")).Height(24).Padding(0, 6).Gap(4).AlignItems(ui.Center).
+						BorderWidth(0, 0, 1, 0).BorderColor(pal.divider).Label("Library")
+					if libBtn.Hovered() {
+						libBtn.BorderColor(pal.accent)
+					}
+					libBtn.Children(func() {
+						ui.Text(c, "Library").FontSize(11.5).FontWeight(500).TextColor(pal.textMuted).SingleLine()
+					})
+					if libBtn.Clicked() {
+						a.defer_(func() { a.clearActiveMediaForModeHome() })
+					}
+				} else {
+					ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+						ui.Text(c, "Ploration").FontSize(12.5).FontWeight(600).TextColor(pal.text).SingleLine()
+						ui.Text(c, a.suiteMode.Title()).FontSize(12.5).FontWeight(500).TextColor(pal.textFaint).SingleLine()
+					})
+				}
+			})
+		} else {
+			// Tab strip
+			ui.ScrollHorizontal(c.Key("tab-strip")).Grow(1).MinWidth(0).Scrollbars(false).Children(func() {
+			ui.Row(c).Gap(2).AlignItems(ui.Center).Children(func() {
+				multiTab := len(a.exp.Tabs) > 1
 				for i, tb := range a.exp.Tabs {
 					idx := i
 					tab := tb
 					active := idx == a.exp.ActiveTab
+					if multiTab && i > 0 && !active && i-1 != a.exp.ActiveTab {
+						ui.Box(c).Width(1).Height(14).Background(pal.divider).Margin(0, 2)
+					}
 					bg := ui.Transparent
 					fg := pal.textMuted
+					weight := 500
 					if active {
-						bg = pal.card
 						fg = pal.text
+						weight = 600
+						if multiTab {
+							bg = pal.chip
+						}
 					}
-					tbox := ui.Row(c.Key(fmt.Sprintf("exp-tab-%d", tab.ID))).Height(32).
-						MinWidth(100).MaxWidth(190).Padding(0, 8, 0, 10).Gap(6).Radius(8).
+					tbox := ui.Row(c.Key(fmt.Sprintf("exp-tab-%d", tab.ID))).Height(30).
+						MinWidth(96).MaxWidth(190).Padding(0, 8, 0, 10).Gap(6).Radius(7).
 						Background(bg).AlignItems(ui.Center)
 					if !active && tbox.Hovered() {
+						tbox.Background(pal.rowHover)
+						fg = pal.text
+					} else if !multiTab && tbox.Hovered() {
 						tbox.Background(pal.rowHover)
 					}
 					if dropped := tbox.DroppedFiles(); len(dropped) > 0 {
@@ -97,7 +132,7 @@ func (a *App) explorerTabBar(c *ui.Context, pal *palette, bar ui.TitleBar, showL
 						if lbl == "" {
 							lbl = "Explorer"
 						}
-						ui.Text(c, lbl).FontSize(12).FontWeight(500).TextColor(fg).SingleLine().Ellipsis("...").Grow(1).MinWidth(0)
+						ui.Text(c, lbl).FontSize(12).FontWeight(weight).TextColor(fg).SingleLine().Ellipsis("...").Grow(1).MinWidth(0)
 						closeBtn := ui.ButtonBase(c.Key(fmt.Sprintf("exp-tab-x-%d", tab.ID))).Size(20, 20).Radius(5).Center().
 							TextColor(pal.textMuted).Label("Close tab " + lbl)
 						if closeBtn.Hovered() {
@@ -108,6 +143,9 @@ func (a *App) explorerTabBar(c *ui.Context, pal *palette, bar ui.TitleBar, showL
 							a.defer_(func() { a.CloseTab(idx) })
 						}
 					})
+					if !active && multiTab && !tbox.Hovered() {
+						tbox.Opacity(0.76)
+					}
 					if tbox.Clicked() {
 						a.defer_(func() { a.SwitchTab(idx) })
 					}
@@ -120,7 +158,8 @@ func (a *App) explorerTabBar(c *ui.Context, pal *palette, bar ui.TitleBar, showL
 					a.NewTab(curDir)
 				})
 			})
-		})
+			})
+		}
 
 		// Document reader actions when tab holds an active media/document item
 		if a.activeType.IsReader() && a.loadErr == "" {
@@ -131,7 +170,7 @@ func (a *App) explorerTabBar(c *ui.Context, pal *palette, bar ui.TitleBar, showL
 		if a.activePath != "" && a.loadErr == "" {
 			iconButton(c, "hdr-bm", bookmarkIcon, "Bookmark (Ctrl+D)", pal, false, a.addCurrentBookmark)
 		}
-		if (a.activeType == model.MediaMarkdown || a.activeType == model.MediaEPUB) && !isMobile {
+		if (a.activeType == model.MediaMarkdown || a.activeType == model.MediaEPUB || a.activeType == model.MediaText) && !isMobile {
 			if chipButton(c, "rt-cycle", "Theme: "+string(a.cfg.ReaderTheme), false, pal) {
 				order := []model.ReaderTheme{model.ReaderPaper, model.ReaderLight, model.ReaderSepia, model.ReaderDark}
 				cur := slices.Index(order, a.cfg.ReaderTheme)
@@ -174,7 +213,6 @@ func (a *App) mediaNavigationStrip(c *ui.Context, pal *palette, tab *ExplorerTab
 		if a.activeType != "" {
 			ui.Icon(c, mediaIcon(a.activeType)).Size(14, 14).TextColor(mediaAccent(a.activeType, pal)).Shrink(0)
 		}
-		ui.Text(c, a.activeTitle).FontSize(12.5).FontWeight(600).TextColor(pal.text).SingleLine().Ellipsis("...").Shrink(1).MinWidth(0)
 		if a.activePath != "" {
 			ui.Text(c, a.activePath).FontSize(11).TextColor(pal.textFaint).SingleLine().Ellipsis("...").Grow(1).MinWidth(0)
 		} else {
@@ -283,10 +321,12 @@ func (a *App) explorerNavBar(c *ui.Context, pal *palette, tab *ExplorerTab, comp
 									if b.Hovered() {
 										b.Background(pal.rowHover)
 									}
-									if dropped := b.DroppedFiles(); len(dropped) > 0 {
-										a.defer_(func() { a.RunCopyOrMove(dropped, s.Path, false, nil) })
+									if _, _, isArcSeg := explorer.SplitArchivePath(s.Path); !isArcSeg {
+										if dropped := b.DroppedFiles(); len(dropped) > 0 {
+											a.defer_(func() { a.RunCopyOrMove(dropped, s.Path, false, nil) })
+										}
+										a.checkInternalDropTarget(b, s.Path, pal)
 									}
-									a.checkInternalDropTarget(b, s.Path, pal)
 									b.Children(func() {
 										ui.Text(c, s.Label).FontSize(12).FontWeight(500).SingleLine()
 									})
@@ -337,6 +377,9 @@ func (a *App) explorerNavBar(c *ui.Context, pal *palette, tab *ExplorerTab, comp
 			ui.Row(c.Key("exp-search-box")).Width(searchW).Shrink(0).Height(btnSz).Padding(0, 8).Gap(6).AlignItems(ui.Center).Children(func() {
 				ui.Icon(c, searchIcon).Size(13, 13).TextColor(pal.textMuted).Shrink(0)
 				ph := "Search folder"
+				if _, _, inArc := explorer.SplitArchivePath(loc.Dir); inArc {
+					ph = "Search archive"
+				}
 				if compact {
 					ph = "Search"
 				}
@@ -360,9 +403,10 @@ func (a *App) explorerCommandBar(c *ui.Context, pal *palette, tab *ExplorerTab, 
 	paths := a.SelectedPaths(tab)
 	hasSel := len(paths) > 0
 	oneSel := len(paths) == 1
-	isZip := oneSel && strings.ToLower(filepath.Ext(paths[0])) == ".zip"
-	canPaste := len(a.exp.ClipPaths) > 0
-	isDirSel := oneSel && isDirPath(paths[0])
+	_, _, inArc := explorer.SplitArchivePath(tab.location().Dir)
+	isArcFile := !inArc && oneSel && explorer.IsArchiveExt(paths[0])
+	canPaste := !inArc && len(a.exp.ClipPaths) > 0
+	isDirSel := !inArc && oneSel && isDirPath(paths[0])
 
 	barH := float32(40)
 	if compact {
@@ -373,60 +417,81 @@ func (a *App) explorerCommandBar(c *ui.Context, pal *palette, tab *ExplorerTab, 
 		BorderWidth(0, 0, 1, 0).BorderColor(pal.divider).Children(func() {
 		ui.ScrollHorizontal(c.Key("cmdbar-scroll")).Grow(1).MinWidth(0).Scrollbars(false).Children(func() {
 			ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-				if cmdChipBtn(c, "cmd-new-folder", folderIcon, "New Folder", true, pal, compact) {
-					a.OpenNewItemDialog(true)
-				}
-				if !compact {
-					if cmdChipBtn(c, "cmd-new-file", plusIcon, "New File", true, pal, compact) {
-						a.OpenNewItemDialog(false)
+				if inArc {
+					if cmdChipBtn(c, "cmd-extract-all", zipIcon, "Extract All", true, pal, compact) {
+						a.ExtractArchiveAction(false)
 					}
-				}
-				ui.Box(c).Width(1).Height(18).Background(pal.divider).Margin(0, 3)
+					if hasSel {
+						if cmdChipBtn(c, "cmd-extract-sel", folderIcon, "Extract Selected", true, pal, compact) {
+							a.ExtractArchiveAction(true)
+						}
+					}
+					ui.Box(c).Width(1).Height(18).Background(pal.divider).Margin(0, 3)
+					if expToolbarBtn(c, "cmd-copy", copyIcon, "Copy (Ctrl+C)", hasSel, false, pal) {
+						a.CopySelection(false)
+					}
+					if expToolbarBtn(c, "cmd-props", infoIcon, "Properties (Alt+Enter)", true, false, pal) {
+						a.OpenProperties(paths)
+					}
+				} else {
+					if cmdChipBtn(c, "cmd-new-folder", folderIcon, "New Folder", true, pal, compact) {
+						a.OpenNewItemDialog(true)
+					}
+					if !compact {
+						if cmdChipBtn(c, "cmd-new-file", plusIcon, "New File", true, pal, compact) {
+							a.OpenNewItemDialog(false)
+						}
+					}
+					ui.Box(c).Width(1).Height(18).Background(pal.divider).Margin(0, 3)
 
-				if expToolbarBtn(c, "cmd-cut", cutIcon, "Cut (Ctrl+X)", hasSel, false, pal) {
-					a.CopySelection(true)
-				}
-				if expToolbarBtn(c, "cmd-copy", copyIcon, "Copy (Ctrl+C)", hasSel, false, pal) {
-					a.CopySelection(false)
-				}
-				if expToolbarBtn(c, "cmd-paste", pasteIcon, "Paste (Ctrl+V)", canPaste, false, pal) {
-					a.PasteIntoActiveDir()
-				}
-				if expToolbarBtn(c, "cmd-rename", renameIcon, "Rename (F2)", oneSel, false, pal) {
-					a.StartInlineRename(tab, paths[0])
-				}
-				if expToolbarBtn(c, "cmd-zip", zipIcon, "Compress to ZIP", hasSel, false, pal) {
-					a.CompressSelectionZIP()
-				}
-				if isZip {
-					if cmdChipBtn(c, "cmd-extract", zipIcon, "Extract All", true, pal, compact) {
-						a.ExtractSelectedZIP()
+					if expToolbarBtn(c, "cmd-cut", cutIcon, "Cut (Ctrl+X)", hasSel, false, pal) {
+						a.CopySelection(true)
 					}
-				}
-				if isDirSel {
-					pinned := a.IsPinnedFolder(paths[0])
-					lbl := "Pin"
-					if pinned {
-						lbl = "Unpin"
+					if expToolbarBtn(c, "cmd-copy", copyIcon, "Copy (Ctrl+C)", hasSel, false, pal) {
+						a.CopySelection(false)
 					}
-					if expToolbarBtn(c, "cmd-pin", pinIcon, lbl+" Quick Access", true, pinned, pal) {
-						a.TogglePinFolder(paths[0])
+					if expToolbarBtn(c, "cmd-paste", pasteIcon, "Paste (Ctrl+V)", canPaste, false, pal) {
+						a.PasteIntoActiveDir()
 					}
-				}
-				if expToolbarBtn(c, "cmd-del", trashIcon, "Delete (Del)", hasSel, false, pal) {
-					a.DeleteSelection(false)
-				}
-				if expToolbarBtn(c, "cmd-props", infoIcon, "Properties (Alt+Enter)", true, false, pal) {
-					a.OpenProperties(paths)
-				}
+					if isArcFile {
+						if cmdChipBtn(c, "cmd-extract", zipIcon, "Extract All", true, pal, compact) {
+							a.ExtractArchiveAction(false)
+						}
+						if cmdChipBtn(c, "cmd-browse-arc", folderIcon, "Browse", true, pal, compact) {
+							a.OpenExplorerDir(explorer.JoinArchivePath(paths[0], ""))
+						}
+					}
+					if expToolbarBtn(c, "cmd-rename", renameIcon, "Rename (F2)", oneSel, false, pal) {
+						a.StartInlineRename(tab, paths[0])
+					}
+					if expToolbarBtn(c, "cmd-zip", zipIcon, "Compress to ZIP", hasSel, false, pal) {
+						a.CompressSelectionZIP()
+					}
+					if isDirSel {
+						pinned := a.IsPinnedFolder(paths[0])
+						lbl := "Pin"
+						if pinned {
+							lbl = "Unpin"
+						}
+						if expToolbarBtn(c, "cmd-pin", pinIcon, lbl+" Quick Access", true, pinned, pal) {
+							a.TogglePinFolder(paths[0])
+						}
+					}
+					if expToolbarBtn(c, "cmd-del", trashIcon, "Delete (Del)", hasSel, false, pal) {
+						a.DeleteSelection(false)
+					}
+					if expToolbarBtn(c, "cmd-props", infoIcon, "Properties (Alt+Enter)", true, false, pal) {
+						a.OpenProperties(paths)
+					}
 
-				ui.Box(c).Width(1).Height(18).Background(pal.divider).Margin(0, 3)
-				if !compact {
-					if cmdChipBtn(c, "cmd-undo", chevronLeftIcon, "Undo", a.exp.Undo.CanUndo(), pal, compact) {
-						a.UndoLast()
-					}
-					if cmdChipBtn(c, "cmd-redo", chevronRightIcon, "Redo", a.exp.Undo.CanRedo(), pal, compact) {
-						a.RedoLast()
+					ui.Box(c).Width(1).Height(18).Background(pal.divider).Margin(0, 3)
+					if !compact {
+						if cmdChipBtn(c, "cmd-undo", chevronLeftIcon, "Undo", a.exp.Undo.CanUndo(), pal, compact) {
+							a.UndoLast()
+						}
+						if cmdChipBtn(c, "cmd-redo", chevronRightIcon, "Redo", a.exp.Undo.CanRedo(), pal, compact) {
+							a.RedoLast()
+						}
 					}
 				}
 			})
@@ -456,8 +521,12 @@ func (a *App) explorerCommandBar(c *ui.Context, pal *palette, tab *ExplorerTab, 
 func (a *App) explorerFileCanvas(c *ui.Context, pal *palette, tab *ExplorerTab, compact, isMobile bool) {
 	loc := tab.location()
 	canvas := ui.Column(c.Key("exp-canvas")).Fill()
-	if dropped := canvas.DroppedFiles(); len(dropped) > 0 && loc.Dir != "" {
-		a.defer_(func() { a.RunCopyOrMove(dropped, loc.Dir, false, nil) })
+	if _, _, inArc := explorer.SplitArchivePath(loc.Dir); !inArc {
+		if dropped := canvas.DroppedFiles(); len(dropped) > 0 && loc.Dir != "" {
+			dst := loc.Dir
+			files := append([]string(nil), dropped...)
+			a.defer_(func() { a.RunCopyOrMove(files, dst, false, nil) })
+		}
 	}
 	if canvas.RightClicked() && len(tab.Entries) == 0 {
 		a.openContextMenuAt(c, canvas, "")
@@ -605,33 +674,53 @@ func (a *App) explorerFileCanvas(c *ui.Context, pal *palette, tab *ExplorerTab, 
 }
 
 func (a *App) explorerDetailsHeader(c *ui.Context, pal *palette, tab *ExplorerTab, compact bool) {
-	ui.Row(c).Height(32).Shrink(0).Padding(0, 12).Gap(8).AlignItems(ui.Center).
+	ui.Row(c).Height(32).Shrink(0).Padding(0, 8).Gap(0).AlignItems(ui.Center).
 		Background(pal.controlHover).BorderWidth(0, 0, 1, 0).BorderColor(pal.divider).Children(func() {
-		a.sortHeaderBtn(c, pal, tab, "Name", explorer.SortName, true, tab.ColWidths[0])
+		a.sortHeaderBtn(c, pal, tab, "Name", explorer.SortName, true, 0)
 		if !compact {
 			a.colDividerDrag(c, pal, tab, 0)
 			a.sortHeaderBtn(c, pal, tab, "Date modified", explorer.SortDate, false, tab.ColWidths[1])
 			a.colDividerDrag(c, pal, tab, 1)
 			a.sortHeaderBtn(c, pal, tab, "Type", explorer.SortType, false, tab.ColWidths[2])
 			a.colDividerDrag(c, pal, tab, 2)
+		} else {
+			ui.Box(c).Width(8).Shrink(0)
 		}
 		a.sortHeaderBtn(c, pal, tab, "Size", explorer.SortSize, false, tab.ColWidths[3])
 	})
 }
 
-func (a *App) colDividerDrag(c *ui.Context, pal *palette, tab *ExplorerTab, colIdx int) {
-	h := ui.Box(c.Key(fmt.Sprintf("col-div-%d", colIdx))).Width(6).Height(20).Cursor(ui.CursorResizeColumn).Center()
-	h.Children(func() { ui.Box(c).Width(1).Height(14).Background(pal.divider) })
-	if dx, _, ok := h.Dragged(); ok {
-		w := tab.ColWidths[colIdx] + dx
-		tab.ColWidths[colIdx] = min(max(w, 80), 620)
+func (a *App) colDividerDrag(c *ui.Context, pal *palette, tab *ExplorerTab, divIdx int) {
+	h := ui.Box(c.Key(fmt.Sprintf("col-div-%d", divIdx))).Width(8).Height(24).Shrink(0).Cursor(ui.CursorResizeColumn).Center()
+	active := a.exp.ColDragCol == divIdx+1
+	lineCol := pal.divider
+	if active || h.Hovered() {
+		lineCol = pal.accent
+	}
+	h.Children(func() { ui.Box(c).Width(1).Height(14).Background(lineCol) })
+	if h.Pressed() {
+		a.exp.ColDragCol = divIdx + 1
+	} else if active {
+		a.exp.ColDragCol = 0
+	}
+	if dx, _, ok := h.Dragged(); ok && dx != 0 {
+		switch divIdx {
+		case 0:
+			// Name uses Grow(1), so dragging the first divider resizes Date modified inversely.
+			tab.ColWidths[1] = min(max(tab.ColWidths[1]-dx, 90), 420)
+		case 1:
+			tab.ColWidths[1] = min(max(tab.ColWidths[1]+dx, 90), 420)
+		case 2:
+			tab.ColWidths[2] = min(max(tab.ColWidths[2]+dx, 80), 420)
+		}
 	}
 }
 
 func (a *App) sortHeaderBtn(c *ui.Context, pal *palette, tab *ExplorerTab, label string, field explorer.SortField, grow bool, width float32) {
-	b := ui.ButtonBase(c.Key("hdr-" + string(field))).Height(26).Padding(0, 6).Radius(5).AlignItems(ui.Center).Gap(4).Label("Sort by " + label)
+	b := ui.ButtonBase(c.Key("hdr-" + string(field))).Height(26).Padding(0, 2).Radius(5).
+		Justify(ui.Start).AlignItems(ui.Center).Gap(4).Label("Sort by " + label)
 	if grow {
-		b.Grow(1).MinWidth(120)
+		b.Grow(1).MinWidth(104)
 	} else {
 		b.Width(width).Shrink(0)
 	}
@@ -840,6 +929,9 @@ func (a *App) checkInternalDropTarget(el ui.Element, dstDir string, pal *palette
 	if a.exp == nil || len(a.exp.DragPaths) == 0 || dstDir == "" {
 		return
 	}
+	if _, _, isArc := explorer.SplitArchivePath(dstDir); isArc {
+		return
+	}
 	if el.Hovered() && !slices.Contains(a.exp.DragPaths, dstDir) {
 		el.Background(pal.accent.Alpha(0.16))
 		a.exp.DragHoverDir = dstDir
@@ -1022,6 +1114,11 @@ func (a *App) inspectorPreview(c *ui.Context, pal *palette) {
 			ui.Text(c, "Loading preview...").FontSize(12).TextColor(pal.textMuted)
 		} else if a.exp.PreviewErr != "" {
 			ui.Text(c, "Preview unavailable: "+a.exp.PreviewErr).FontSize(11.5).TextColor(pal.danger)
+			if arcFile, _, isArc := explorer.SplitArchivePath(ent.Path); isArc && ent.Encrypted {
+				if actionButton(c, "prev-unlock", "Unlock Archive", true, pal) {
+					a.promptArchivePassword(arcFile, nil)
+				}
+			}
 		}
 
 		if len(a.exp.PreviewMeta) > 0 {
@@ -1040,14 +1137,14 @@ func (a *App) inspectorPreview(c *ui.Context, pal *palette) {
 		ui.Row(c).Gap(6).Wrap().Children(func() {
 			lbl := "Open"
 			if ent.MediaType != model.MediaUnknown {
-				lbl = "Open in WannaWave"
+				lbl = "Open in Ploration"
 			}
 			if actionButton(c, "prev-open", lbl, true, pal) {
 				a.OpenEntry(ent)
 			}
-			if ent.IsDir {
-				if actionButton(c, "prev-tab", "Open Tab", false, pal) {
-					a.NewTab(ent.Path)
+			if ent.IsDir || ent.MediaType != model.MediaUnknown {
+				if actionButton(c, "prev-tab", "Open in New Tab", false, pal) {
+					a.OpenPathInNewTab(ent.Path)
 				}
 			}
 		})
@@ -1059,21 +1156,90 @@ func (a *App) explorerOverlays(c *ui.Context, pal *palette) {
 		return
 	}
 	a.explorerProgressBanner(c, pal)
+	a.explorerChevronMenu(c, pal)
 	a.explorerContextMenu(c, pal)
 	a.explorerNewItemModal(c, pal)
+	a.explorerArchivePasswordModal(c, pal)
 	a.explorerConflictModal(c, pal)
 	a.explorerConfirmDeleteModal(c, pal)
 	a.explorerPropertiesModal(c, pal)
 }
 
+func (a *App) explorerChevronMenu(c *ui.Context, pal *palette) {
+	t := c.Root().AnimateTo("chev-anim", b2f(a.exp.ChevOpen), popupMotion)
+	if !a.exp.ChevOpen && t <= 0.02 {
+		return
+	}
+	bg := ui.Box(c.Key("chev-backdrop")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Background(ui.Transparent)
+	if !a.exp.ChevOpen {
+		bg.PassThrough()
+	} else if bg.Clicked() || bg.RightClicked() {
+		a.exp.ChevOpen = false
+	}
+	winW, winH := c.Size()
+	const menuW = float32(236)
+	const maxListH = float32(260)
+	estH := float32(44)
+	if len(a.exp.ChevSubdirs) > 0 {
+		estH = min(float32(len(a.exp.ChevSubdirs))*30+12, maxListH+12)
+	}
+	mx := a.exp.ChevX
+	my := a.exp.ChevY
+	if winW > 0 {
+		mx = min(max(mx, 8), max(winW-menuW-8, 8))
+	}
+	if winH > 0 {
+		if my+estH > winH-8 {
+			my = max(my-estH-28, 8)
+		}
+		my = min(max(my, 8), max(winH-estH-8, 8))
+	}
+	bg.Children(func() {
+		menu := ui.Column(c.Key("chev-menu")).Absolute().Left(mx).Top(my).Width(menuW).MaxHeight(maxListH+12).
+			Padding(5).Radius(10).Background(pal.popover).Clip()
+		floating(menu, pal)
+		animatePopup(menu, t, -4)
+		menu.Children(func() {
+			if len(a.exp.ChevSubdirs) == 0 {
+				ui.Text(c, "No subfolders").FontSize(12).TextColor(pal.textMuted).Padding(8, 10)
+				return
+			}
+			ui.Scroll(c.Key("chev-scroll")).MaxHeight(maxListH).Children(func() {
+				for _, sub := range a.exp.ChevSubdirs {
+					s := sub
+					row := ui.ButtonBase(c.Key("chev-sub-"+s.Path)).Height(30).Padding(0, 8).Gap(8).Radius(6).
+						Justify(ui.Start).AlignItems(ui.Center).Label(s.Name)
+					if row.Hovered() {
+						row.Background(pal.rowHover)
+					}
+					row.Children(func() {
+						ui.Icon(c, folderIcon).Size(15, 15).TextColor(pal.accent).Shrink(0)
+						ui.Text(c, s.Name).FontSize(12.5).TextColor(pal.text).SingleLine().Ellipsis("...").Grow(1).MinWidth(0)
+					})
+					if row.Clicked() {
+						a.exp.ChevOpen = false
+						dirPath := s.Path
+						a.defer_(func() { a.OpenExplorerDir(dirPath) })
+					}
+				}
+			})
+		})
+	})
+}
+
 func (a *App) explorerProgressBanner(c *ui.Context, pal *palette) {
-	if !a.exp.BatchActive {
+	t := c.Root().AnimateTo("batch-anim", b2f(a.exp.BatchActive), popupMotion)
+	if !a.exp.BatchActive && t <= 0.02 {
 		return
 	}
 	p := a.exp.BatchProgress
 	box := ui.Row(c.Key("batch-bar")).Absolute().Right(16).Bottom(16).Width(320).Padding(12).Gap(10).
 		Radius(10).Background(pal.popover).AlignItems(ui.Center)
 	floating(box, pal)
+	animatePopup(box, t, 8)
+	if !a.exp.BatchActive {
+		box.PassThrough()
+	}
 	box.Children(func() {
 		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 			ui.Textf(c, "%s (%d / %d)", p.Op, p.Done, p.Total).FontSize(12.5).FontWeight(600).TextColor(pal.text)
@@ -1110,11 +1276,14 @@ func (a *App) openContextMenuAt(c *ui.Context, el ui.Element, target string) {
 }
 
 func (a *App) explorerContextMenu(c *ui.Context, pal *palette) {
-	if !a.exp.CtxOpen {
+	t := c.Root().AnimateTo("ctx-anim", b2f(a.exp.CtxOpen), popupMotion)
+	if !a.exp.CtxOpen && t <= 0.02 {
 		return
 	}
 	bg := ui.Box(c.Key("ctx-backdrop")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Background(ui.Transparent)
-	if bg.Clicked() || bg.RightClicked() {
+	if !a.exp.CtxOpen {
+		bg.PassThrough()
+	} else if bg.Clicked() || bg.RightClicked() {
 		a.exp.CtxOpen = false
 	}
 	winW, winH := c.Size()
@@ -1124,6 +1293,9 @@ func (a *App) explorerContextMenu(c *ui.Context, pal *palette) {
 		estH = 210
 	} else if !isDirPath(a.exp.CtxTarget) && strings.ToLower(filepath.Ext(a.exp.CtxTarget)) != ".zip" {
 		estH = 290
+		if model.MediaTypeForExt(a.exp.CtxTarget) != model.MediaUnknown {
+			estH = 318
+		}
 	}
 	mx := a.exp.CtxX
 	my := a.exp.CtxY
@@ -1142,11 +1314,17 @@ func (a *App) explorerContextMenu(c *ui.Context, pal *palette) {
 	bg.Children(func() {
 		menu := ui.Column(c.Key("ctx-menu")).Absolute().Left(mx).Top(my).Width(menuW).Padding(6).Gap(2).Radius(10).Background(pal.popover)
 		floating(menu, pal)
+		animatePopup(menu, t, -4)
 		tab := a.expTab()
 		target := a.exp.CtxTarget
+		inArc := false
+		if tab != nil {
+			_, _, inArc = explorer.SplitArchivePath(tab.location().Dir)
+		}
 		menu.Children(func() {
 			if target != "" {
-				isDir := isDirPath(target)
+				isDir := a.isEntryDir(target)
+				isArcFile := !inArc && explorer.IsArchiveExt(target)
 				if ctxMenuItem(c, "ctx-open", "Open", "Enter", pal) {
 					a.exp.CtxOpen = false
 					if tab != nil {
@@ -1159,11 +1337,13 @@ func (a *App) explorerContextMenu(c *ui.Context, pal *palette) {
 						}
 					}
 				}
-				if isDir {
+				if isDir || isArcFile || model.MediaTypeForExt(target) != model.MediaUnknown {
 					if ctxMenuItem(c, "ctx-newtab", "Open in New Tab", "", pal) {
 						a.exp.CtxOpen = false
-						a.NewTab(target)
+						a.OpenPathInNewTab(target)
 					}
+				}
+				if !inArc && isDir {
 					pinLbl := "Pin to Quick Access"
 					if a.IsPinnedFolder(target) {
 						pinLbl = "Unpin from Quick Access"
@@ -1173,45 +1353,83 @@ func (a *App) explorerContextMenu(c *ui.Context, pal *palette) {
 						a.TogglePinFolder(target)
 					}
 				}
-				if strings.ToLower(filepath.Ext(target)) == ".zip" {
-					if ctxMenuItem(c, "ctx-extract", "Extract All...", "", pal) {
+				if inArc {
+					if ctxMenuItem(c, "ctx-extract-sel", "Extract Selected...", "", pal) {
 						a.exp.CtxOpen = false
-						a.ExtractSelectedZIP()
+						a.ExtractArchiveAction(true)
+					}
+					if ctxMenuItem(c, "ctx-extract-all", "Extract All...", "", pal) {
+						a.exp.CtxOpen = false
+						a.ExtractArchiveAction(false)
+					}
+					ui.Box(c).Height(1).Background(pal.divider).Margin(4, 0)
+					if ctxMenuItem(c, "ctx-copy", "Copy", "Ctrl+C", pal) {
+						a.exp.CtxOpen = false
+						a.CopySelection(false)
+					}
+					if ctxMenuItem(c, "ctx-copypath", "Copy as Path", "Ctrl+Shift+C", pal) {
+						a.exp.CtxOpen = false
+						a.CopyAsPath()
+					}
+					if ctxMenuItem(c, "ctx-props", "Properties", "Alt+Enter", pal) {
+						a.exp.CtxOpen = false
+						a.OpenProperties(a.SelectedPaths(tab))
+					}
+				} else {
+					if isArcFile {
+						if ctxMenuItem(c, "ctx-extract", "Extract All...", "", pal) {
+							a.exp.CtxOpen = false
+							a.ExtractArchiveAction(false)
+						}
+					}
+					ui.Box(c).Height(1).Background(pal.divider).Margin(4, 0)
+					if ctxMenuItem(c, "ctx-cut", "Cut", "Ctrl+X", pal) {
+						a.exp.CtxOpen = false
+						a.CopySelection(true)
+					}
+					if ctxMenuItem(c, "ctx-copy", "Copy", "Ctrl+C", pal) {
+						a.exp.CtxOpen = false
+						a.CopySelection(false)
+					}
+					if ctxMenuItem(c, "ctx-copypath", "Copy as Path", "Ctrl+Shift+C", pal) {
+						a.exp.CtxOpen = false
+						a.CopyAsPath()
+					}
+					if ctxMenuItem(c, "ctx-zip", "Compress to ZIP", "", pal) {
+						a.exp.CtxOpen = false
+						a.CompressSelectionZIP()
+					}
+					if ctxMenuItem(c, "ctx-ren", "Rename", "F2", pal) {
+						a.exp.CtxOpen = false
+						a.StartInlineRename(tab, target)
+					}
+					ui.Box(c).Height(1).Background(pal.divider).Margin(4, 0)
+					if ctxMenuItem(c, "ctx-trash", "Move to Trash", "Del", pal) {
+						a.exp.CtxOpen = false
+						a.DeleteSelection(false)
+					}
+					if ctxMenuItem(c, "ctx-perm", "Delete Permanently", "Shift+Del", pal) {
+						a.exp.CtxOpen = false
+						a.DeleteSelection(true)
+					}
+					if ctxMenuItem(c, "ctx-props", "Properties", "Alt+Enter", pal) {
+						a.exp.CtxOpen = false
+						a.OpenProperties(a.SelectedPaths(tab))
 					}
 				}
-				ui.Box(c).Height(1).Background(pal.divider).Margin(4, 0)
-				if ctxMenuItem(c, "ctx-cut", "Cut", "Ctrl+X", pal) {
+			} else if inArc {
+				if ctxMenuItem(c, "ctx-extract-all", "Extract All...", "", pal) {
 					a.exp.CtxOpen = false
-					a.CopySelection(true)
-				}
-				if ctxMenuItem(c, "ctx-copy", "Copy", "Ctrl+C", pal) {
-					a.exp.CtxOpen = false
-					a.CopySelection(false)
-				}
-				if ctxMenuItem(c, "ctx-copypath", "Copy as Path", "Ctrl+Shift+C", pal) {
-					a.exp.CtxOpen = false
-					a.CopyAsPath()
-				}
-				if ctxMenuItem(c, "ctx-zip", "Compress to ZIP", "", pal) {
-					a.exp.CtxOpen = false
-					a.CompressSelectionZIP()
-				}
-				if ctxMenuItem(c, "ctx-ren", "Rename", "F2", pal) {
-					a.exp.CtxOpen = false
-					a.StartInlineRename(tab, target)
+					a.ExtractArchiveAction(false)
 				}
 				ui.Box(c).Height(1).Background(pal.divider).Margin(4, 0)
-				if ctxMenuItem(c, "ctx-trash", "Move to Trash", "Del", pal) {
+				if ctxMenuItem(c, "ctx-selall", "Select All", "Ctrl+A", pal) {
 					a.exp.CtxOpen = false
-					a.DeleteSelection(false)
+					a.SelectAll(tab)
 				}
-				if ctxMenuItem(c, "ctx-perm", "Delete Permanently", "Shift+Del", pal) {
+				if ctxMenuItem(c, "ctx-ref", "Refresh", "F5", pal) {
 					a.exp.CtxOpen = false
-					a.DeleteSelection(true)
-				}
-				if ctxMenuItem(c, "ctx-props", "Properties", "Alt+Enter", pal) {
-					a.exp.CtxOpen = false
-					a.OpenProperties(a.SelectedPaths(tab))
+					a.RefreshActiveTab()
 				}
 			} else {
 				if ctxMenuItem(c, "ctx-nf", "New Folder", "Ctrl+Shift+N", pal) {
@@ -1246,17 +1464,28 @@ func (a *App) explorerContextMenu(c *ui.Context, pal *palette) {
 	})
 }
 
-func (a *App) explorerNewItemModal(c *ui.Context, pal *palette) {
-	if !a.exp.NewItemOpen {
+func animatedModal(c *ui.Context, animKey, backdropKey string, open *bool, closeOnBackdrop bool, pal *palette, fn func(t float32)) {
+	t := c.Root().AnimateTo(animKey, b2f(*open), popupMotion)
+	if !*open && t <= 0.02 {
 		return
 	}
-	bg := ui.Box(c.Key("new-backdrop")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Background(pal.overlay).Center().Padding(20)
-	if bg.Clicked() {
-		a.exp.NewItemOpen = false
+	bg := ui.Box(c.Key(backdropKey)).Absolute().Top(0).Left(0).Right(0).Bottom(0).
+		Background(pal.overlay).Center().Padding(20).Opacity(0.08 + 0.92*t)
+	if !*open {
+		bg.PassThrough()
+	} else if closeOnBackdrop && bg.Clicked() {
+		*open = false
 	}
 	bg.Children(func() {
+		fn(t)
+	})
+}
+
+func (a *App) explorerNewItemModal(c *ui.Context, pal *palette) {
+	animatedModal(c, "new-anim", "new-backdrop", &a.exp.NewItemOpen, true, pal, func(t float32) {
 		panel := ui.Column(c.Key("new-panel")).Width(420).Padding(18).Gap(12).Radius(12).Background(pal.popover)
 		floating(panel, pal)
+		animatePopup(panel, t, 8)
 		panel.Children(func() {
 			title := "Create New File"
 			if a.exp.NewItemDir {
@@ -1285,14 +1514,45 @@ func (a *App) explorerNewItemModal(c *ui.Context, pal *palette) {
 	})
 }
 
+func (a *App) explorerArchivePasswordModal(c *ui.Context, pal *palette) {
+	animatedModal(c, "arcpw-anim", "arcpw-backdrop", &a.exp.ArcPassOpen, true, pal, func(t float32) {
+		panel := ui.Column(c.Key("arcpw-panel")).Width(420).Padding(18).Gap(12).Radius(12).Background(pal.popover)
+		floating(panel, pal)
+		animatePopup(panel, t, 8)
+		panel.Children(func() {
+			ui.Text(c, "Archive Password Required").FontSize(14.5).FontWeight(600).TextColor(pal.text)
+			if a.exp.ArcPassArchive != "" {
+				ui.Textf(c, "Enter password for %s", filepath.Base(a.exp.ArcPassArchive)).FontSize(12).TextColor(pal.textMuted)
+			}
+			in := ui.TextInputBase(c.Key("arc-pass-input"), &a.exp.ArcPassBuf).
+				Height(36).Padding(0, 10).Radius(8).FontSize(13).Placeholder("Password").
+				Background(pal.controlHover).Border(1, pal.divider).Password().AutoFocus()
+			if in.Submitted() {
+				a.SubmitArchivePassword()
+			}
+			if a.exp.ArcPassErr != "" {
+				ui.Text(c, a.exp.ArcPassErr).FontSize(12).TextColor(pal.danger)
+			}
+			ui.Row(c).Gap(8).Children(func() {
+				ui.Spacer(c)
+				if actionButton(c, "arcpw-cancel", "Cancel", false, pal) {
+					a.exp.ArcPassOpen = false
+					a.exp.ArcPassBuf = ""
+					a.exp.ArcPassErr = ""
+				}
+				if actionButton(c, "arcpw-unlock", "Unlock", true, pal) {
+					a.SubmitArchivePassword()
+				}
+			})
+		})
+	})
+}
+
 func (a *App) explorerConflictModal(c *ui.Context, pal *palette) {
-	if !a.exp.ConflictOpen {
-		return
-	}
-	bg := ui.Box(c.Key("conf-backdrop")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Background(pal.overlay).Center().Padding(20)
-	bg.Children(func() {
+	animatedModal(c, "conf-anim", "conf-backdrop", &a.exp.ConflictOpen, false, pal, func(t float32) {
 		panel := ui.Column(c.Key("conf-panel")).Width(460).Padding(18).Gap(12).Radius(12).Background(pal.popover)
 		floating(panel, pal)
+		animatePopup(panel, t, 8)
 		panel.Children(func() {
 			ui.Text(c, "Replace or Skip Files").FontSize(14.5).FontWeight(600).TextColor(pal.text)
 			ui.Textf(c, "The destination already contains an item named %q.", filepath.Base(a.exp.Conflict.DstPath)).
@@ -1319,16 +1579,10 @@ func (a *App) explorerConflictModal(c *ui.Context, pal *palette) {
 }
 
 func (a *App) explorerConfirmDeleteModal(c *ui.Context, pal *palette) {
-	if !a.exp.ConfirmDelOpen {
-		return
-	}
-	bg := ui.Box(c.Key("del-backdrop")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Background(pal.overlay).Center().Padding(20)
-	if bg.Clicked() {
-		a.exp.ConfirmDelOpen = false
-	}
-	bg.Children(func() {
+	animatedModal(c, "del-anim", "del-backdrop", &a.exp.ConfirmDelOpen, true, pal, func(t float32) {
 		panel := ui.Column(c.Key("del-panel")).Width(420).Padding(18).Gap(12).Radius(12).Background(pal.popover)
 		floating(panel, pal)
+		animatePopup(panel, t, 8)
 		panel.Children(func() {
 			ui.Text(c, "Confirm Permanent Delete").FontSize(14.5).FontWeight(600).TextColor(pal.danger)
 			ui.Textf(c, "Permanently delete %d selected item(s)? This cannot be undone.", len(a.exp.ConfirmDelPaths)).
@@ -1347,16 +1601,10 @@ func (a *App) explorerConfirmDeleteModal(c *ui.Context, pal *palette) {
 }
 
 func (a *App) explorerPropertiesModal(c *ui.Context, pal *palette) {
-	if !a.exp.PropsOpen {
-		return
-	}
-	bg := ui.Box(c.Key("prop-backdrop")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Background(pal.overlay).Center().Padding(20)
-	if bg.Clicked() {
-		a.exp.PropsOpen = false
-	}
-	bg.Children(func() {
+	animatedModal(c, "prop-anim", "prop-backdrop", &a.exp.PropsOpen, true, pal, func(t float32) {
 		panel := ui.Column(c.Key("prop-panel")).Width(430).Padding(18).Gap(10).Radius(12).Background(pal.popover)
 		floating(panel, pal)
+		animatePopup(panel, t, 8)
 		panel.Children(func() {
 			ui.Row(c).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, "Properties").FontSize(14.5).FontWeight(600).TextColor(pal.text)

@@ -15,7 +15,7 @@ import (
 
 	"golang.org/x/net/html"
 
-	"wannawave/internal/model"
+	"ploration/internal/model"
 )
 
 var (

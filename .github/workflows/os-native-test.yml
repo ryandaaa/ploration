@@ -1,0 +1,236 @@
+name: 1:1 Native OS E2E Matrix (Linux, Windows, macOS)
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: os-native-test-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native-os-test:
+    name: Native E2E (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Go toolchain
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      # ------------------------------------------------------------------
+      # Linux (Ubuntu): real Xvfb X11 + GTK3 + libmpv2 + ffmpeg + 7z + PDFium
+      # ------------------------------------------------------------------
+      - name: Setup Linux native runtime deps
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          if ! go version | grep -q 'go1\.27\.'; then
+            rm -rf /tmp/go127 && mkdir -p /tmp/go127
+            curl -fsSL "https://go.dev/dl/go1.27.4.linux-amd64.tar.gz" | tar -C /tmp/go127 -xzf -
+            echo "/tmp/go127/go/bin" >> "$GITHUB_PATH"
+          fi
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libgtk-3-0t64 || sudo apt-get install -y -qq libgtk-3-0
+          sudo apt-get install -y -qq libmpv2 ffmpeg p7zip-full xdg-utils xvfb
+          mkdir -p "$HOME/.local/lib"
+          tmp_pdf="$(mktemp -d)"
+          curl -fsSL "https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F8179/pdfium-linux-x64.tgz" \
+            | tar -C "$tmp_pdf" -xzf -
+          pdf_so="$(find "$tmp_pdf" -name 'libpdfium.so' -type f | head -n1)"
+          test -n "$pdf_so"
+          mv "$pdf_so" "$HOME/.local/lib/libpdfium.so"
+          rm -rf "$tmp_pdf"
+          echo "LD_LIBRARY_PATH=$HOME/.local/lib:${LD_LIBRARY_PATH:-}" >> "$GITHUB_ENV"
+          echo "PLORATION_PDFIUM_PATH=$HOME/.local/lib/libpdfium.so" >> "$GITHUB_ENV"
+
+      # ------------------------------------------------------------------
+      # Windows: real Win32/D3D/DirectWrite + MinGW GCC (-race) + ffmpeg + 7z + PDFium + libmpv-2
+      # ------------------------------------------------------------------
+      - name: Setup Windows native runtime deps
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not (Get-Command gcc -ErrorAction SilentlyContinue)) {
+            if (Test-Path "C:\msys64\mingw64\bin\gcc.exe") {
+              "C:\msys64\mingw64\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+              $env:Path = "C:\msys64\mingw64\bin;$env:Path"
+            } else {
+              choco install -y mingw
+            }
+          }
+          choco install -y ffmpeg 7zip
+
+          $rtDir = "C:\ploration-runtime"
+          New-Item -ItemType Directory -Force -Path $rtDir | Out-Null
+          $rtDir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+          # PDFium Windows x64
+          $pdfTgz = Join-Path $env:RUNNER_TEMP "pdfium-win-x64.tgz"
+          $pdfExt = Join-Path $env:RUNNER_TEMP "pdfium-win"
+          New-Item -ItemType Directory -Force -Path $pdfExt | Out-Null
+          Invoke-WebRequest -Uri "https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F8179/pdfium-win-x64.tgz" -OutFile $pdfTgz
+          tar -xzf $pdfTgz -C $pdfExt
+          $pdfDll = Get-ChildItem -Path $pdfExt -Recurse -Filter "pdfium.dll" | Select-Object -First 1
+          if (-not $pdfDll) { throw "pdfium.dll not found in archive" }
+          Copy-Item $pdfDll.FullName (Join-Path $rtDir "pdfium.dll") -Force
+          "PLORATION_PDFIUM_PATH=$(Join-Path $rtDir 'pdfium.dll')" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+          # libmpv-2.dll Windows x64 from shinchiro/mpv-winbuild-cmake
+          $headers = @{ "User-Agent" = "ploration-ci" }
+          if ($env:GH_TOKEN) { $headers["Authorization"] = "Bearer $env:GH_TOKEN" }
+          $releases = Invoke-RestMethod -Uri "https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases?per_page=5" -Headers $headers
+          $asset = $null
+          foreach ($rel in $releases) {
+            $asset = $rel.assets | Where-Object { $_.name -match '^mpv-dev-x86_64-[0-9].*\.7z$' } | Select-Object -First 1
+            if ($asset) { break }
+          }
+          if (-not $asset) { throw "Could not find mpv-dev-x86_64*.7z release asset" }
+          $mpv7z = Join-Path $env:RUNNER_TEMP $asset.name
+          $mpvExt = Join-Path $env:RUNNER_TEMP "mpv-win"
+          New-Item -ItemType Directory -Force -Path $mpvExt | Out-Null
+          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $mpv7z
+          & 7z x $mpv7z "-o$mpvExt" -y | Out-Null
+          $mpvDll = Get-ChildItem -Path $mpvExt -Recurse -Filter "libmpv-2.dll" | Select-Object -First 1
+          if (-not $mpvDll) { throw "libmpv-2.dll not found in mpv-dev archive" }
+          Copy-Item $mpvDll.FullName (Join-Path $rtDir "libmpv-2.dll") -Force
+          "PLORATION_MPV_PATH=$(Join-Path $rtDir 'libmpv-2.dll')" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      # ------------------------------------------------------------------
+      # macOS (arm64): real AppKit/CoreText/Metal + Homebrew mpv/ffmpeg/7z + PDFium
+      # ------------------------------------------------------------------
+      - name: Setup macOS native runtime deps
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          brew update
+          brew install mpv ffmpeg p7zip
+          mkdir -p "$HOME/.local/lib"
+          tmp_pdf="$(mktemp -d)"
+          curl -fsSL "https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F8179/pdfium-mac-arm64.tgz" \
+            | tar -C "$tmp_pdf" -xzf -
+          pdf_dylib="$(find "$tmp_pdf" -name 'libpdfium.dylib' -type f | head -n1)"
+          test -n "$pdf_dylib"
+          mv "$pdf_dylib" "$HOME/.local/lib/libpdfium.dylib"
+          rm -rf "$tmp_pdf"
+          mpv_prefix="$(brew --prefix mpv)"
+          mpv_dylib="$(find "$mpv_prefix/lib" -maxdepth 1 -name 'libmpv*.dylib' | head -n1)"
+          test -n "$mpv_dylib"
+          echo "PLORATION_PDFIUM_PATH=$HOME/.local/lib/libpdfium.dylib" >> "$GITHUB_ENV"
+          echo "PLORATION_MPV_PATH=$mpv_dylib" >> "$GITHUB_ENV"
+          echo "DYLD_LIBRARY_PATH=$HOME/.local/lib:$mpv_prefix/lib:${DYLD_LIBRARY_PATH:-}" >> "$GITHUB_ENV"
+
+      # ------------------------------------------------------------------
+      # Verify native dependencies are present (prevent silent test skips)
+      # ------------------------------------------------------------------
+      - name: Verify native tools & shared libraries (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          go version
+          command -v ffmpeg
+          command -v 7z
+          test -f "$PLORATION_PDFIUM_PATH"
+          if [ "${RUNNER_OS}" = "macOS" ]; then
+            test -f "$PLORATION_MPV_PATH"
+          else
+            ldconfig -p | grep -q libmpv
+          fi
+
+      - name: Verify native tools & shared libraries (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          go version
+          gcc --version
+          Get-Command ffmpeg | Out-Null
+          Get-Command 7z | Out-Null
+          if (-not (Test-Path $env:PLORATION_PDFIUM_PATH)) { throw "Missing $env:PLORATION_PDFIUM_PATH" }
+          if (-not (Test-Path $env:PLORATION_MPV_PATH)) { throw "Missing $env:PLORATION_MPV_PATH" }
+
+      # ------------------------------------------------------------------
+      # Run go vet + full E2E (-race) suite with real OS backend
+      # ------------------------------------------------------------------
+      - name: Vet and run full native -race E2E test suite
+        env:
+          PLORATION_SHOTS: "${{ runner.temp }}/ploration-shots"
+        shell: bash
+        run: |
+          go vet ./...
+          if [ "${RUNNER_OS}" = "Linux" ]; then
+            xvfb-run -a go test -race -count=1 -v -timeout 240s ./...
+          else
+            go test -race -count=1 -v -timeout 240s ./...
+          fi
+
+      # ------------------------------------------------------------------
+      # Build real executable and launch smoke test
+      # ------------------------------------------------------------------
+      - name: Build native executable and launch smoke test (Linux / macOS)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          mkdir -p build
+          go build -o build/ploration .
+          if [ "${RUNNER_OS}" = "Linux" ]; then
+            ldd build/ploration
+            rc=0
+            timeout 5s xvfb-run -a ./build/ploration || rc=$?
+            if [ "$rc" -ne 0 ] && [ "$rc" -ne 124 ]; then
+              echo "ploration crashed on Linux startup (exit=$rc)"
+              exit "$rc"
+            fi
+          else
+            otool -L build/ploration
+            ./build/ploration &
+            pid=$!
+            sleep 4
+            if ! kill -0 "$pid" 2>/dev/null; then
+              wait "$pid" || rc=$?
+              echo "ploration exited prematurely on macOS (exit=${rc:-0})"
+              exit "${rc:-1}"
+            fi
+            kill "$pid" 2>/dev/null || true
+            wait "$pid" 2>/dev/null || true
+          fi
+
+      - name: Build native executable and launch smoke test (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path build | Out-Null
+          go build -o build\ploration.exe .
+          Copy-Item $env:PLORATION_PDFIUM_PATH build\pdfium.dll -Force
+          Copy-Item $env:PLORATION_MPV_PATH build\libmpv-2.dll -Force
+          $proc = Start-Process -FilePath ".\build\ploration.exe" -PassThru
+          Start-Sleep -Seconds 4
+          if ($proc.HasExited) {
+            throw "ploration.exe exited prematurely on Windows startup (exit=$($proc.ExitCode))"
+          }
+          Stop-Process -Id $proc.Id -Force
+
+      - name: Upload OS screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ploration-e2e-shots-${{ runner.os }}
+          path: ${{ runner.temp }}/ploration-shots/
+          if-no-files-found: ignore
+          retention-days: 14

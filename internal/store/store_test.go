@@ -9,12 +9,12 @@ import (
 
 	"github.com/egoist/mygo/plugins/sqlite"
 
-	"wannawave/internal/model"
+	"ploration/internal/model"
 )
 
 func TestStoreHappyPaths(t *testing.T) {
 	dir := t.TempDir()
-	dbPath := filepath.Join(dir, "nested", "wannawave.db")
+	dbPath := filepath.Join(dir, "nested", "ploration.db")
 	st, err := Open(dbPath)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
