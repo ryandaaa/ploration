@@ -122,12 +122,39 @@ jobs:
             echo "/tmp/go127/go/bin" >> "$GITHUB_PATH"
           fi
 
-      - name: Build Windows (amd64) & macOS (arm64)
+      - name: Build Windows (amd64 & arm64) & macOS (arm64 & amd64)
+        env:
+          PKG_VERSION: "${{ github.ref_type == 'tag' && github.ref_name || format('0.1.{0}', github.run_number) }}"
         run: |
-          go tool mygo build -platform windows/amd64,darwin/arm64 -skip-installer -skip-dmg
+          PKG_VERSION="${PKG_VERSION#v}"
+          cp mygo.json mygo.json.bak
+          trap 'mv -f mygo.json.bak mygo.json' EXIT
+          python3 -c 'import json, sys; p="mygo.json"; d=json.load(open(p)); d["version"]=sys.argv[1]; json.dump(d, open(p,"w"), indent=2); open(p,"a").write("\n")' "$PKG_VERSION"
+          go tool mygo build -platform windows/amd64,windows/arm64,darwin/arm64,darwin/amd64 -skip-installer -skip-dmg
           mkdir -p dist-cross
-          cp build/windows-amd64/ploration.exe dist-cross/ploration-windows-amd64.exe || true
-          tar -C build/darwin-arm64 -czf dist-cross/ploration-darwin-arm64.tar.gz .
+          for arch in amd64 arm64; do
+            dir="build/windows-${arch}"
+            test -f "${dir}/Ploration.exe"
+            python3 - "${dir}" "dist-cross/ploration-${PKG_VERSION}-windows-${arch}.zip" <<'PY'
+          import os, sys, zipfile
+          src_dir, out_zip = sys.argv[1], sys.argv[2]
+          with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_DEFLATED) as zf:
+              for root, _, files in os.walk(src_dir):
+                  for name in sorted(files):
+                      if name.startswith("."):
+                          continue
+                      full = os.path.join(root, name)
+                      rel = os.path.relpath(full, src_dir)
+                      zf.write(full, os.path.join("Ploration", rel))
+          PY
+          done
+          for arch in arm64 amd64; do
+            dir="build/darwin-${arch}"
+            test -d "${dir}/Ploration.app"
+            tar -C "${dir}" -czf "dist-cross/ploration-${PKG_VERSION}-darwin-${arch}.tar.gz" Ploration.app
+          done
+          (cd dist-cross && sha256sum *.zip *.tar.gz > SHA256SUMS-desktop.txt)
+          ls -lh dist-cross/
 
       - name: Upload Windows & macOS builds
         uses: actions/upload-artifact@v4
@@ -178,8 +205,14 @@ jobs:
           echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
 
       - name: Build & verify universal multi-ABI Android APK
+        env:
+          PKG_VERSION: "${{ github.ref_type == 'tag' && github.ref_name || format('0.1.{0}', github.run_number) }}"
         run: |
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup || true
+          PKG_VERSION="${PKG_VERSION#v}"
+          cp mygo.json mygo.json.bak
+          trap 'mv -f mygo.json.bak mygo.json' EXIT
+          python3 -c 'import json, sys; p="mygo.json"; d=json.load(open(p)); d["version"]=sys.argv[1]; json.dump(d, open(p,"w"), indent=2); open(p,"a").write("\n")' "$PKG_VERSION"
           go tool mygo build -platform android
           APK_FILE="$(realpath build/android/*.apk | head -n1)"
           echo "Built APK: $APK_FILE"
