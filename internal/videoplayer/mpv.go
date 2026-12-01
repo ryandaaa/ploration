@@ -199,7 +199,7 @@ var (
 	cbRegistryMu sync.Mutex
 	cbRegistry   = map[uintptr]*mpvInstance{}
 	cbNextID     uintptr = 1
-	sharedWakeCB         = purego.NewCallback(func(ctx uintptr) {
+	sharedWakeCB         = purego.NewCallback(func(ctx uintptr) uintptr {
 		cbRegistryMu.Lock()
 		inst := cbRegistry[ctx]
 		cbRegistryMu.Unlock()
@@ -209,6 +209,7 @@ var (
 			default:
 			}
 		}
+		return 0
 	})
 )
 

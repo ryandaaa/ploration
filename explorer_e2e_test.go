@@ -773,9 +773,12 @@ func TestExplorerChevronPopupE2E(t *testing.T) {
 	tt.Frame()
 
 	// Scroll breadcrumb bar right if needed so "Workspace" is visible, then click its chevron.
-	if r, ok := tt.Find("tmp"); ok {
-		tt.Scroll(r.X+r.W/2, r.Y+r.H/2, 400, 0)
-		tt.Frame()
+	crumbs := explorer.Breadcrumbs(subA)
+	if len(crumbs) > 0 {
+		if r, ok := tt.Find(crumbs[0].Label); ok {
+			tt.Scroll(r.X+r.W/2, r.Y+r.H/2, 900, 0)
+			tt.Frame()
+		}
 	}
 	if err := tt.Click("Subfolders of Workspace"); err != nil {
 		t.Fatal(err)

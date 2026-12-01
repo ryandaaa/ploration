@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -126,13 +127,26 @@ func TestAudioFormatsWithFFmpeg(t *testing.T) {
 	wav := filepath.Join(dir, "src.wav")
 	writeTestWAV(t, wav, 0.5)
 
+	encOut, _ := exec.Command("ffmpeg", "-hide_banner", "-encoders").CombinedOutput()
+	encStr := string(encOut)
+
 	formats := []struct {
 		name string
 		args []string
 	}{
 		{"song.mp3", []string{"-metadata", "title=Wave Track", "-metadata", "artist=Ploration"}},
-		{"song.ogg", []string{"-c:a", "libvorbis"}},
 		{"song.flac", nil},
+	}
+	if strings.Contains(encStr, "libvorbis") {
+		formats = append(formats, struct {
+			name string
+			args []string
+		}{"song.ogg", []string{"-c:a", "libvorbis"}})
+	} else {
+		formats = append(formats, struct {
+			name string
+			args []string
+		}{"song.m4a", []string{"-c:a", "aac"}})
 	}
 
 	m := NewManager(nil)

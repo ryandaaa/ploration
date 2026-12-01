@@ -234,3 +234,104 @@ jobs:
           path: ${{ runner.temp }}/ploration-shots/
           if-no-files-found: ignore
           retention-days: 14
+
+  android-e2e:
+    name: Native Android APK Build & Emulator Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Go toolchain
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Ensure Go 1.27.4 matches go.mod
+        shell: bash
+        run: |
+          if ! go version | grep -q 'go1\.27\.'; then
+            rm -rf /tmp/go127 && mkdir -p /tmp/go127
+            curl -fsSL "https://go.dev/dl/go1.27.4.linux-amd64.tar.gz" | tar -C /tmp/go127 -xzf -
+            echo "/tmp/go127/go/bin" >> "$GITHUB_PATH"
+          fi
+
+      - name: Setup Java 17 for Android Gradle build
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android NDK & SDK components
+        shell: bash
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          SDKMAN="$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n1)"
+          if [ -z "$SDKMAN" ]; then
+            echo "sdkmanager not found under $SDK_ROOT" >&2
+            exit 1
+          fi
+          yes | "$SDKMAN" --licenses >/dev/null || true
+          "$SDKMAN" "ndk;27.2.12479018" "platforms;android-35" "build-tools;35.0.0"
+          echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
+      - name: Enable KVM permissions for Android Emulator
+        shell: bash
+        run: |
+          if [ -e /dev/kvm ]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+            ls -la /dev/kvm
+          fi
+
+      - name: Build real Android APK (NDK CGO + Gradle)
+        shell: bash
+        run: |
+          go tool mygo build -platform android/amd64
+          ls -lh build/android/
+
+      - name: Install & smoke-test APK on real Android Emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: default
+          force-avd-creation: false
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          disable-animations: true
+          script: |
+            set -euo pipefail
+            APK_FILE="$(ls build/android/*.apk | head -n1)"
+            echo "Installing $APK_FILE..."
+            adb wait-for-device
+            adb install -r -t "$APK_FILE"
+            adb logcat -c
+            adb shell am start -W -n dev.ploration.app/dev.mygo.MyGoActivity
+            sleep 5
+            PID="$(adb shell pidof dev.ploration.app || true)"
+            echo "Running PID: ${PID:-<not running>}"
+            adb logcat -d -v brief > "${{ runner.temp }}/android-logcat.txt"
+            grep -E "mygo|ploration|AndroidRuntime|FATAL|SIGSEGV" "${{ runner.temp }}/android-logcat.txt" | tail -n 80 || true
+            if [ -z "$PID" ]; then
+              echo "Android app exited prematurely!" >&2
+              exit 1
+            fi
+            if grep -qE "FATAL EXCEPTION|Fatal signal|panic:" "${{ runner.temp }}/android-logcat.txt"; then
+              echo "Fatal crash detected in Android logcat!" >&2
+              exit 1
+            fi
+
+      - name: Upload Android APK and logcat
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ploration-android-apk-and-logs
+          path: |
+            build/android/*.apk
+            ${{ runner.temp }}/android-logcat.txt
+          if-no-files-found: ignore
+          retention-days: 14

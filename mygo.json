@@ -10,6 +10,15 @@
     { "ext": ["md", "markdown"], "name": "Markdown Document", "role": "Viewer" },
     { "ext": ["epub"], "name": "EPUB Book", "role": "Viewer" }
   ],
+  "android": {
+    "permissions": [
+      "READ_EXTERNAL_STORAGE",
+      "WRITE_EXTERNAL_STORAGE",
+      "READ_MEDIA_AUDIO",
+      "READ_MEDIA_VIDEO",
+      "READ_MEDIA_IMAGES"
+    ]
+  },
   "linux": {
     "comment": "Native File Explorer, Video, Music, PDF, Markdown, and EPUB Workspace",
     "categories": ["Utility", "FileManager", "AudioVideo", "Office"],

@@ -330,6 +330,11 @@ func SearchDir(ctx context.Context, root, query string, showHidden bool, limit i
 
 func QuickPlaces(pinned []string) []QuickPlace {
 	home, _ := os.UserHomeDir()
+	if runtime.GOOS == "android" {
+		if st, err := os.Stat("/storage/emulated/0"); err == nil && st.IsDir() {
+			home = "/storage/emulated/0"
+		}
+	}
 	var out []QuickPlace
 	if home != "" {
 		out = append(out, QuickPlace{ID: "home", Label: "Home", Path: home, Kind: "home"})
@@ -343,6 +348,12 @@ func QuickPlaces(pinned []string) []QuickPlace {
 			{"music", "Music", "XDG_MUSIC_DIR", "Music", "music"},
 			{"pictures", "Pictures", "XDG_PICTURES_DIR", "Pictures", "pictures"},
 			{"videos", "Videos", "XDG_VIDEOS_DIR", "Videos", "videos"},
+		}
+		if runtime.GOOS == "android" {
+			candidates = append(candidates,
+				struct{ id, label, xdgKey, rel, kind string }{"downloads-and", "Download", "", "Download", "downloads"},
+				struct{ id, label, xdgKey, rel, kind string }{"videos-and", "Movies", "", "Movies", "videos"},
+			)
 		}
 		for _, cand := range candidates {
 			p := xdg[cand.xdgKey]
@@ -413,6 +424,11 @@ func ListDrives() []QuickPlace {
 			}
 		}
 		return out
+	}
+	if runtime.GOOS == "android" {
+		if st, err := os.Stat("/storage/emulated/0"); err == nil && st.IsDir() {
+			out = append(out, QuickPlace{ID: "android-internal", Label: "Internal Storage", Path: "/storage/emulated/0", Kind: "drive"})
+		}
 	}
 	out = append(out, QuickPlace{ID: "drive-root", Label: "File System (/)", Path: "/", Kind: "drive"})
 	if runtime.GOOS == "darwin" {

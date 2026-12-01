@@ -12,7 +12,7 @@ import (
 
 func main() {
 	_ = os.Setenv("LC_NUMERIC", "C")
-	if !mygo.App.RequestSingleInstanceLock() {
+	if runtime.GOOS != "android" && !mygo.App.RequestSingleInstanceLock() {
 		return
 	}
 
