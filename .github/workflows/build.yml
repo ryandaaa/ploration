@@ -136,9 +136,75 @@ jobs:
           path: dist-cross/
           retention-days: 30
 
+  android-apk:
+    name: Build Universal Android APK (arm64-v8a, armeabi-v7a, x86_64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Go toolchain
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Ensure Go 1.27.4 matches go.mod
+        run: |
+          if ! go version | grep -q 'go1\.27\.'; then
+            rm -rf /tmp/go127 && mkdir -p /tmp/go127
+            curl -fsSL "https://go.dev/dl/go1.27.4.linux-amd64.tar.gz" | tar -C /tmp/go127 -xzf -
+            echo "/tmp/go127/go/bin" >> "$GITHUB_PATH"
+          fi
+
+      - name: Setup Java 17 for Android Gradle build
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android NDK & SDK components
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          SDKMAN="$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n1)"
+          if [ -z "$SDKMAN" ]; then
+            echo "sdkmanager not found under $SDK_ROOT" >&2
+            exit 1
+          fi
+          yes | "$SDKMAN" --licenses >/dev/null || true
+          "$SDKMAN" "ndk;27.2.12479018" "platforms;android-35" "build-tools;35.0.0"
+          echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
+      - name: Build & verify universal multi-ABI Android APK
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup || true
+          go tool mygo build -platform android
+          APK_FILE="$(realpath build/android/*.apk | head -n1)"
+          echo "Built APK: $APK_FILE"
+          unzip -l "$APK_FILE" | grep -E "lib/.*\.so$"
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            if ! unzip -l "$APK_FILE" | grep -q "lib/$abi/libmygoapp.so"; then
+              echo "Missing ABI $abi in $APK_FILE" >&2
+              exit 1
+            fi
+          done
+          mkdir -p dist-android
+          cp build/android/*.apk dist-android/
+          (cd dist-android && sha256sum *.apk > SHA256SUMS-android.txt)
+          ls -lh dist-android/
+
+      - name: Upload Universal Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ploration-android-apk
+          path: dist-android/
+          retention-days: 30
+
   release:
     name: Publish GitHub Release
-    needs: [linux-deb, cross-builds]
+    needs: [linux-deb, cross-builds, android-apk]
     if: startsWith(github.ref, 'refs/tags/v') || inputs.create_release == true
     runs-on: ubuntu-latest
     steps:
@@ -155,3 +221,4 @@ jobs:
           files: |
             artifacts/ploration-linux-packages/*
             artifacts/ploration-desktop-cross/*
+            artifacts/ploration-android-apk/*
